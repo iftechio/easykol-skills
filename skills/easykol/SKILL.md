@@ -138,8 +138,10 @@ The bundled helper calls the deployed external V2 API. Read
 | Search with explicit keywords | `keyword` | mode 6 | 40 historical / 30 realtime |
 
 Use the live `quote.targetResults` for the current request. Default to one batch.
-Use standard or fast for natural-language search, and tag or keyword mode when
-the user requests those entry points. Use `--search-data-mode historical|realtime`
+Use the specified mode when the user chooses one. For a new natural-language search,
+use Beta when the brief calls for product fit or visual screening, and use standard
+or fast for general discovery. A visual search setting alone supplies no evidence
+of an action in a specific work. Use `--search-data-mode historical|realtime`
 for tag or keyword mode, with historical as the default. Beta accepts 1–20 batches
 on compatible deployments. If the backend still supports only a single beta
 batch or rejects a requested mode, report the response and preserve the chosen
@@ -179,6 +181,11 @@ For existing search tasks preserve their mode and filters; read
    marked as unverified. Describe
    partial candidates honestly. Contact presence does not prove a public or
    deliverable email; count actual non-empty emails when required.
+6. For a shortlist that judges what creators make, show the work behind each
+   judgment. Use the [creator match review](references/creator-match-review.md) to
+   check required actions and hard conditions, cite the data EasyKOL returned,
+   and separate demonstrated fit, missing evidence and proposed collaborations.
+   Apply the same review when explaining an earlier recommendation.
 
 For taxonomy filters and explicit empty keyword behavior, read
 `{baseDir}/references/search-filters.md`. TikTok Shop is a stored-data hard filter,
@@ -252,13 +259,15 @@ Present results the same way as `search` results.
 
 ## 3. Evaluating a Creator
 
-Help the user decide whether a creator is worth pursuing. Lead with a summary, not a
-wall of numbers.
+Help the user decide whether a creator is worth pursuing. For an assessment of
+their work, follow the [creator match review](references/creator-match-review.md).
 
 ### Profile
 
 Run `node "{baseDir}/scripts/api.cjs" kol --url <profile-url>` to fetch the creator's current profile:
 nickname, follower count, avg performance, region, language, and email (if on file).
+Where populated, `oneLinePitch` and `aiTags` describe the stored profile. Attribute
+them to EasyKOL's profile summary when using them.
 
 This is the first thing to run when the user pastes a creator URL or asks "what can
 you tell me about this creator?"

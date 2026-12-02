@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -109,6 +110,13 @@ function isEmailMutation({ method = 'GET', path }: CallOptions): boolean {
   return path.startsWith('/email/') && !['GET', 'HEAD'].includes(method.toUpperCase())
 }
 
+function isDiscoveryCharge({ method, path }: CallOptions): boolean {
+  return method === 'POST' && (
+    /^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path) ||
+    /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path)
+  )
+}
+
 async function apiFetch(opts: CallOptions): Promise<Response> {
   const cfg = loadConfig()
   if (!cfg.apiKey || !cfg.email) {
@@ -134,7 +142,7 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       'content-type': 'application/json',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    ...(isEmailMutation(opts) ? { redirect: 'manual' as const } : {}),
+    ...((isEmailMutation(opts) || isDiscoveryCharge(opts)) ? { redirect: 'manual' as const } : {}),
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...(opts.timeoutMs !== undefined || opts.version === 2
       ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000) }
@@ -159,6 +167,9 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) }
   }
 
+  if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
+    return { ok: false, status: res.status, json: null, networkError: 'Discovery request returned a redirect' }
+  }
   if (isEmailMutation(opts) && res.status >= 300 && res.status < 400) {
     return {
       ok: false,
@@ -263,9 +274,69 @@ function loadSearchSession(): SearchSessionState {
   }
 }
 
-function saveSearchSession(state: SearchSessionState): void {
-  mkdirSync(CONFIG_DIR, { recursive: true })
-  writeFileSync(SEARCH_SESSION_PATH, JSON.stringify(state, null, 2), { mode: 0o600 })
+const sessionLock = SEARCH_SESSION_PATH + '.lock'
+const lockWait = new Int32Array(new SharedArrayBuffer(4))
+
+// A lock is published as a nonempty directory, with its owner already recorded.
+// Remove only a dead owner's unique marker. rmdir cannot remove a new owner's
+// nonempty lock if another waiter recovered the abandoned lock first.
+function clearAbandonedSessionLock(): void {
+  try {
+    const [marker] = readdirSync(sessionLock)
+    if (marker) {
+      const pid = Number(marker.split('-')[0])
+      if (!Number.isSafeInteger(pid) || pid <= 0) return
+      try { process.kill(pid, 0); return } catch (error: any) {
+        if (error.code !== 'ESRCH') return
+      }
+      rmSync(join(sessionLock, marker), { force: true })
+    }
+    rmdirSync(sessionLock)
+  } catch (error: any) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error
+  }
+}
+
+function updateSearchSession(change: (state: SearchSessionState) => boolean): void {
+  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 })
+  const staging = mkdtempSync(sessionLock + '-')
+  const marker = process.pid + '-' + randomUUID()
+  const deadline = Date.now() + 10_000
+  let locked = false
+  const cleanUp = () => {
+    if (locked) {
+      renameSync(sessionLock, staging)
+      locked = false
+    }
+    rmSync(staging, { recursive: true, force: true })
+  }
+  process.once('exit', cleanUp)
+  try {
+    writeFileSync(join(staging, marker), '', { mode: 0o600 })
+    while (!locked) {
+      try {
+        renameSync(staging, sessionLock)
+        locked = true
+      } catch (error: any) {
+        if (!['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(error.code)) throw error
+        if (Date.now() >= deadline) fail(EXIT.GENERIC, 'The local search budget is busy. Retry the same request.')
+        clearAbandonedSessionLock()
+        Atomics.wait(lockWait, 0, 0, 10)
+      }
+    }
+    const state = loadSearchSession()
+    if (change(state)) {
+      // The temp file is on the same filesystem. Readers see one complete JSON snapshot.
+      const temp = join(CONFIG_DIR, marker + '.tmp')
+      try {
+        writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600, flag: 'wx' })
+        renameSync(temp, SEARCH_SESSION_PATH)
+      } finally { rmSync(temp, { force: true }) }
+    }
+  } finally {
+    process.removeListener('exit', cleanUp)
+    cleanUp()
+  }
 }
 
 /**
@@ -273,10 +344,9 @@ function saveSearchSession(state: SearchSessionState): void {
  * spend over the budget, unless the caller passed confirmSpend.
  * Planned cost uses --limit (worst-case bill for a full result page).
  */
-export function assertSearchSessionBudget(plannedCost: number, confirmSpend: boolean): void {
+export function assertSearchSessionBudget(plannedCost: number, confirmSpend: boolean, session = loadSearchSession()): void {
   const budget = searchSessionBudget()
   const planned = Math.max(0, Math.floor(plannedCost))
-  const session = loadSearchSession()
   const projected = session.spent + planned
   if (projected <= budget || confirmSpend) return
 
@@ -296,31 +366,35 @@ export function recordSearchSessionSpend(actualCost: number): void {
   const cost = Math.max(0, Math.floor(actualCost))
   if (cost <= 0) return
   const cfg = loadConfig()
-  const session = loadSearchSession()
-  session.spent += cost
-  session.keyHint = cfg.apiKey ? maskKey(cfg.apiKey) : session.keyHint
-  saveSearchSession(session)
+  updateSearchSession(session => {
+    session.spent += cost
+    session.keyHint = cfg.apiKey ? maskKey(cfg.apiKey) : session.keyHint
+    return true
+  })
 }
 
 /** v2 quotes are task points; keep the shared session guard in raw quota (10 per point). */
 export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean): void {
-  if (!Number.isSafeInteger(quota) || quota <= 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
-  const state = loadSearchSession()
-  const previous = state.reservations?.[identity] ?? 0
-  if (previous >= quota) return
-  assertSearchSessionBudget(quota - previous, confirmSpend)
-  state.reservations = { ...state.reservations, [identity]: quota }
-  state.spent += quota - previous
-  saveSearchSession(state)
+  if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
+  updateSearchSession(state => {
+    const previous = state.reservations?.[identity]
+    if (previous !== undefined && previous >= quota) return false
+    const increase = quota - (previous ?? 0)
+    assertSearchSessionBudget(increase, confirmSpend, state)
+    state.reservations = { ...state.reservations, [identity]: quota }
+    state.spent += increase
+    return true
+  })
 }
 
 export function reconcileSearchTaskBudget(identity: string, quota: number): void {
-  const state = loadSearchSession()
-  const reserved = state.reservations?.[identity]
-  if (reserved === undefined) return
-  state.spent = Math.max(0, state.spent + quota - reserved)
-  state.reservations![identity] = quota
-  saveSearchSession(state)
+  updateSearchSession(state => {
+    const reserved = state.reservations?.[identity]
+    if (reserved === undefined || reserved === quota) return false
+    state.spent = Math.max(0, state.spent + quota - reserved)
+    state.reservations![identity] = quota
+    return true
+  })
 }
 
 export function countSearchResults(data: unknown): number {

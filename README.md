@@ -62,6 +62,11 @@ evals/                            # eval suite (TBD)
 
 ## Capabilities and development
 
+The [crawler hub](skills/easykol/references/crawlers.md) supports Instagram,
+TikTok and YouTube native sources, TikTok and Instagram hashtag expansion, and
+background collection with saved task IDs and paged results. Read the quote
+before starting a paid collection.
+
 Search supports fast, standard, beta, tag and keyword modes, free stored-page
 reads and serial continuation. Current batch targets are 40 for fast or historical
 tag/keyword, and 30 for standard, beta or realtime tag/keyword. Use the live quote

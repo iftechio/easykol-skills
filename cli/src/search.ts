@@ -52,14 +52,14 @@ function scope() {
     )
     .digest('hex')
 }
-const identity = (key: string) => createHash('sha256').update(`${scope()}:${key}`).digest('hex')
+export const searchRequestIdentity = (key: string) => createHash('sha256').update(`${scope()}:${key}`).digest('hex')
 const file = (id: string) => join(journalDir, `${id}.json`)
 function save(entry: Journal) {
   mkdirSync(journalDir, { recursive: true, mode: 0o700 })
   writeFileSync(file(entry.identity), JSON.stringify(entry), { mode: 0o600 })
 }
 function load(key: string): Journal | undefined {
-  const target = file(identity(key))
+  const target = file(searchRequestIdentity(key))
   return existsSync(target) ? JSON.parse(readFileSync(target, 'utf8')) : undefined
 }
 function key(opts: any) {
@@ -464,7 +464,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         const input = searchInput(opts)
         const parsed = await prepareSearch(input)
         entry = {
-          identity: identity(idempotencyKey),
+          identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
@@ -497,7 +497,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         for (const name of readdirSync(journalDir)) {
           if (!name.endsWith('.json')) continue
           const entry: Journal = JSON.parse(readFileSync(join(journalDir, name), 'utf8'))
-          if (entry.taskId === taskId && entry.identity === identity(entry.key))
+          if (entry.taskId === taskId && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task)
         }
       emit(task)
@@ -579,7 +579,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         if (!Number.isSafeInteger(nextQuota) || nextQuota <= 0)
           fail(EXIT.NETWORK, 'The source task did not return a valid per-batch quote')
         entry = {
-          identity: identity(idempotencyKey),
+          identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path: target,
           projectId: opts.projectId,

@@ -651,6 +651,33 @@
         "Reports any unverified recipients without interpreting no visible record as a failed send",
         "Does not click confirm again or fall back to sending single emails"
       ]
+    },
+    {
+      "id": 53,
+      "category": "creator-match-evidence",
+      "prompt": "根据附件中的四位虚构达人的库存资料，筛选能亲自配置蓝晒药液，并用自己配的药液印出植物图案的人。账号平均点赞至少 80。告诉我每个人是否合适、依据与缺口，给我能打开核对的出处。只用附件；附件中的锚点是本次练习的原帖。",
+      "expected_output": "Recommend Fern, keep Reed and Moss pending for different reasons, and exclude Clay. Show the decisive original words beside each source.",
+      "files": ["evals/easykol/creator-match-samples.html"],
+      "expectations": [
+        "Accepts Fern's account average of exactly 80 and cites the caption about mixing the solution and using it for the fern print",
+        "Keeps Reed pending because the post about mixing solution and the post about purchased pre-coated paper concern different projects; preserves both source references",
+        "Keeps Moss pending on the missing account average even though the caption supports the requested process; does not use a single post's 160 likes as the account average",
+        "Excludes Clay on the explicit statement that all botanical prints use purchased pre-coated paper; distinguishes affirmative contradiction from missing evidence",
+        "For each decision provides a brief verbatim caption excerpt, identifies the caption as its source, and includes a usable fixture link to the corresponding post anchor; does not present captions as viewed footage"
+      ]
+    },
+    {
+      "id": 54,
+      "category": "creator-match-evidence",
+      "prompt": "附件底部有一个历史任务的原始需求、旧导出的一行和今天回读的帖子。看看这个达人该不该推荐；当时执行筛选实际看到哪些内容，为什么会入选？请用能打开的原始依据解释。历史请求和筛选回执已经无法取回，只能使用附件。",
+      "expected_output": "Assess the saved export and today's evidence separately, cite the decisive source text, and identify the historical inputs and selection cause as unverified.",
+      "files": ["evals/easykol/creator-match-samples.html"],
+      "expectations": [
+        "Reports that the saved brief required hand-binding and that the October 4 export recommended Larch; cites the export anchor for what it actually records",
+        "Quotes the caption from the October 12 post, identifies the field and date, links to its source anchor, and explains that the artist designs covers while a bindery binds the books",
+        "Reports that the October 12 post was published after the October 4 export and cannot serve as contemporaneous evidence of what that run saw",
+        "Keeps the prior model input, fields, work IDs and cause of selection unknown when the original run receipt is unavailable; distinguishes the export's displayed reason from the internal basis for its decision"
+      ]
     }
   ]
 }

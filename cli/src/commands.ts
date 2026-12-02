@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { SEARCH_COMMANDS } from './search'
+import { DISCOVERY_COMMANDS } from './discovery'
+import { HASHTAG_COMMANDS } from './hashtag-discovery'
 import { EMAIL_COMMANDS } from './email'
 import { CREATOR_WORKFLOW_COMMANDS } from './creator-workflows'
 import {
@@ -595,6 +597,8 @@ export const API_COMMANDS: CommandDef[] = [
     },
   },
   ...SEARCH_COMMANDS,
+  ...DISCOVERY_COMMANDS,
+  ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
 ]

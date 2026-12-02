@@ -4,6 +4,25 @@ The production API host is `https://app.easykol.com`. All examples require the
 account's API key and bound email. Paths without a version prefix below use
 `/external/v1`.
 
+## Crawler hub
+
+The website crawler hub has separate API-key routes in compatible releases.
+Use `POST /external/v1/source-discovery/quote` and `POST /external/v1/source-discovery/tasks`
+for a native platform source, or the same suffixes under `/external/v1/full-discovery`
+for background keyword and hashtag tasks. Both expose authenticated
+`GET /tasks/:taskId` and `GET /tasks/:taskId/results` under their respective
+prefixes. Full discovery also provides `GET /tasks` for the caller's task list.
+When a full task is waiting for payment, `POST /tasks/:taskId/settle` under the
+full discovery prefix settles that existing task with the website's pricing.
+For a TikTok or Instagram hashtag, `GET /external/v1/source-discovery/hashtag/:rootTaskId`
+reads available related tags and per-step pricing. Under that root, `POST /batches`
+submits one selection or continuation with a stable `batchId` and an optional
+`maxTaskPoints`. `GET /batches/:batchId` reads the batch and its child task IDs.
+`GET /tasks/:taskId/results` reads a root or child's stored results by page.
+`POST /tasks/:taskId/retry` retries the original failed child under its website
+billing rules.
+See [methods, parameters, pagination and prices](../skills/easykol/references/crawlers.md).
+
 ## V2 intelligent search
 
 Use `POST /external/v2/intelligent-search/parse` to prepare a request and receive

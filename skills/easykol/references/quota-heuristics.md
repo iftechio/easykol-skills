@@ -25,6 +25,9 @@ a refund is final only when settlement.pending=false.
 | `more-words` | free | More keyword suggestions |
 | `search-v2` / `search-next` | **server batch quote** | task-point reservation; excess/zero-result refunds at settlement |
 | `task` | free | Existing task and stored pages |
+| `source-discovery-submit` | Website quote for the source and requested count | Obtaining a quote, polling and reading stored pages are free. |
+| `hashtag-discovery-submit` / `hashtag-discovery-retry` | Website price for the selected tags and counts, or one failed child on manual retry | Read the current tag state and quote before submitting. Save the root task and batch ID for recovery. |
+| `full-discovery-submit` | Website rate for creators delivered | Read the live unit price before submission. Total charges depend on delivery and the email filter. Quotes, task lists, status and result pages are free. |
 | `search` | **N raw quota** | Original V1 contract |
 | `kol` | 0.1 AI credits per 5 successful calls | Charged in batches of 5 calls |
 | `creator-recent-posts` | 0.1 AI credits per successful query | An empty result for a stored profile counts as successful. Failed queries do not charge. |

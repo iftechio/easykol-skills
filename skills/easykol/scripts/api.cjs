@@ -5,16 +5,17 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto3 = require("crypto");
+var import_node_crypto4 = require("crypto");
 
 // src/search.ts
-var import_node_crypto = require("crypto");
+var import_node_crypto2 = require("crypto");
 var import_node_fs2 = require("fs");
 var import_node_path2 = require("path");
 var import_node_util = require("util");
 
 // src/core.ts
 var import_node_fs = require("fs");
+var import_node_crypto = require("crypto");
 var import_node_os = require("os");
 var import_node_path = require("path");
 var EXIT = {
@@ -210,14 +211,72 @@ function loadSearchSession() {
     return { startedAt: Date.now(), spent: 0 };
   }
 }
-function saveSearchSession(state) {
-  (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true });
-  (0, import_node_fs.writeFileSync)(SEARCH_SESSION_PATH, JSON.stringify(state, null, 2), { mode: 384 });
+var sessionLock = SEARCH_SESSION_PATH + ".lock";
+var lockWait = new Int32Array(new SharedArrayBuffer(4));
+function clearAbandonedSessionLock() {
+  try {
+    const [marker] = (0, import_node_fs.readdirSync)(sessionLock);
+    if (marker) {
+      const pid = Number(marker.split("-")[0]);
+      if (!Number.isSafeInteger(pid) || pid <= 0) return;
+      try {
+        process.kill(pid, 0);
+        return;
+      } catch (error) {
+        if (error.code !== "ESRCH") return;
+      }
+      (0, import_node_fs.rmSync)((0, import_node_path.join)(sessionLock, marker), { force: true });
+    }
+    (0, import_node_fs.rmdirSync)(sessionLock);
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+  }
 }
-function assertSearchSessionBudget(plannedCost, confirmSpend) {
+function updateSearchSession(change) {
+  (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
+  const staging = (0, import_node_fs.mkdtempSync)(sessionLock + "-");
+  const marker = process.pid + "-" + (0, import_node_crypto.randomUUID)();
+  const deadline = Date.now() + 1e4;
+  let locked = false;
+  const cleanUp = () => {
+    if (locked) {
+      (0, import_node_fs.renameSync)(sessionLock, staging);
+      locked = false;
+    }
+    (0, import_node_fs.rmSync)(staging, { recursive: true, force: true });
+  };
+  process.once("exit", cleanUp);
+  try {
+    (0, import_node_fs.writeFileSync)((0, import_node_path.join)(staging, marker), "", { mode: 384 });
+    while (!locked) {
+      try {
+        (0, import_node_fs.renameSync)(staging, sessionLock);
+        locked = true;
+      } catch (error) {
+        if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(error.code)) throw error;
+        if (Date.now() >= deadline) fail(EXIT.GENERIC, "The local search budget is busy. Retry the same request.");
+        clearAbandonedSessionLock();
+        Atomics.wait(lockWait, 0, 0, 10);
+      }
+    }
+    const state = loadSearchSession();
+    if (change(state)) {
+      const temp = (0, import_node_path.join)(CONFIG_DIR, marker + ".tmp");
+      try {
+        (0, import_node_fs.writeFileSync)(temp, JSON.stringify(state, null, 2), { mode: 384, flag: "wx" });
+        (0, import_node_fs.renameSync)(temp, SEARCH_SESSION_PATH);
+      } finally {
+        (0, import_node_fs.rmSync)(temp, { force: true });
+      }
+    }
+  } finally {
+    process.removeListener("exit", cleanUp);
+    cleanUp();
+  }
+}
+function assertSearchSessionBudget(plannedCost, confirmSpend, session = loadSearchSession()) {
   const budget = searchSessionBudget();
   const planned = Math.max(0, Math.floor(plannedCost));
-  const session = loadSearchSession();
   const projected = session.spent + planned;
   if (projected <= budget || confirmSpend) return;
   fail(
@@ -232,29 +291,32 @@ function recordSearchSessionSpend(actualCost) {
   const cost = Math.max(0, Math.floor(actualCost));
   if (cost <= 0) return;
   const cfg = loadConfig();
-  const session = loadSearchSession();
-  session.spent += cost;
-  session.keyHint = cfg.apiKey ? maskKey(cfg.apiKey) : session.keyHint;
-  saveSearchSession(session);
+  updateSearchSession((session) => {
+    session.spent += cost;
+    session.keyHint = cfg.apiKey ? maskKey(cfg.apiKey) : session.keyHint;
+    return true;
+  });
 }
 function reserveSearchTaskBudget(identity, quota, confirmSpend) {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, "Invalid search quote in the saved request");
-  const state = loadSearchSession();
-  const previous = state.reservations?.[identity];
-  if (previous !== void 0 && previous >= quota) return;
-  const increase = quota - (previous ?? 0);
-  assertSearchSessionBudget(increase, confirmSpend);
-  state.reservations = { ...state.reservations, [identity]: quota };
-  state.spent += increase;
-  saveSearchSession(state);
+  updateSearchSession((state) => {
+    const previous = state.reservations?.[identity];
+    if (previous !== void 0 && previous >= quota) return false;
+    const increase = quota - (previous ?? 0);
+    assertSearchSessionBudget(increase, confirmSpend, state);
+    state.reservations = { ...state.reservations, [identity]: quota };
+    state.spent += increase;
+    return true;
+  });
 }
 function reconcileSearchTaskBudget(identity, quota) {
-  const state = loadSearchSession();
-  const reserved = state.reservations?.[identity];
-  if (reserved === void 0) return;
-  state.spent = Math.max(0, state.spent + quota - reserved);
-  state.reservations[identity] = quota;
-  saveSearchSession(state);
+  updateSearchSession((state) => {
+    const reserved = state.reservations?.[identity];
+    if (reserved === void 0 || reserved === quota) return false;
+    state.spent = Math.max(0, state.spent + quota - reserved);
+    state.reservations[identity] = quota;
+    return true;
+  });
 }
 function countSearchResults(data) {
   if (!data || typeof data !== "object") return 0;
@@ -270,7 +332,7 @@ var path = "/intelligent-search";
 var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
 function scope() {
   const cfg = loadConfig();
-  return (0, import_node_crypto.createHash)("sha256").update(
+  return (0, import_node_crypto2.createHash)("sha256").update(
     JSON.stringify([
       cfg.apiKey,
       cfg.email,
@@ -278,7 +340,7 @@ function scope() {
     ])
   ).digest("hex");
 }
-var searchRequestIdentity = (key2) => (0, import_node_crypto.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
+var searchRequestIdentity = (key2) => (0, import_node_crypto2.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
 var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs2.mkdirSync)(journalDir, { recursive: true, mode: 448 });
@@ -289,7 +351,7 @@ function load(key2) {
   return (0, import_node_fs2.existsSync)(target) ? JSON.parse((0, import_node_fs2.readFileSync)(target, "utf8")) : void 0;
 }
 function key(opts) {
-  const value = opts.idempotencyKey ?? (0, import_node_crypto.randomUUID)();
+  const value = opts.idempotencyKey ?? (0, import_node_crypto2.randomUUID)();
   if (value.length < 8 || value.length > 128)
     fail(EXIT.PARAMS, "--idempotency-key must contain 8\u2013128 characters");
   return value;
@@ -784,7 +846,7 @@ var SEARCH_COMMANDS = [
 
 // src/discovery.ts
 var import_node_fs3 = require("fs");
-var import_node_crypto2 = require("crypto");
+var import_node_crypto3 = require("crypto");
 var import_node_path3 = require("path");
 var import_node_util2 = require("util");
 var fullLaneOptions = {
@@ -907,7 +969,7 @@ var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
 var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
   (0, import_node_fs3.mkdirSync)(journal, { recursive: true, mode: 448 });
-  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto2.randomUUID)());
+  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto3.randomUUID)());
   (0, import_node_fs3.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
@@ -2112,7 +2174,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto3.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto4.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -123,6 +123,22 @@ test('hashtag selection, continuation and child recovery quote exact steps and r
   const paidBeforeRecovery = posts().length
   assert.equal((await run('submit', ...partial)).items.length, 1)
   assert.equal(posts().length, paidBeforeRecovery)
+  // Independent processes must preserve prior spend and authorize only one batch
+  // when the session has room for exactly one, even after a writer was killed.
+  const lock = join(dir, 'search-session.json.lock')
+  const { stdout: priorPid } = await promisify(execFile)(process.execPath, ['-p', 'process.pid'])
+  mkdirSync(lock)
+  writeFileSync(join(lock, priorPid.trim() + '-abandoned'), '')
+  env.EASYKOL_SEARCH_SESSION_BUDGET = '100'
+  const outcomes = await Promise.allSettled(Array.from({ length: 6 }, (_, i) =>
+    run('submit', ...select, '--batch-id', 'concurrent-' + i),
+  ))
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1)
+  for (const outcome of outcomes.filter(result => result.status === 'rejected')) {
+    assert.ok(fails(8, /session budget/)(outcome.reason))
+  }
+  assert.equal(posts().length, paidBeforeRecovery + 1)
+  assert.equal(spent(), 100)
   roots.tt.superseded = true
   await assert.rejects(run('submit', ...more, '--batch-id', 'other', '--confirm-spend'), fails(6, /cannot/))
 })

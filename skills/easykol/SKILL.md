@@ -3,7 +3,8 @@ name: easykol
 description: >-
   Use when the user wants to discover, evaluate, or research creators / KOLs /
   influencers on YouTube, TikTok, or Instagram. Covers creator discovery
-  (natural-language search, lookalikes), creator profiling, audience analysis
+  (natural-language search, lookalikes, native hashtag, keyword, music, following
+  and follower crawlers, and background full discovery), creator profiling, audience analysis
   (age/gender/region/fake-follower rate), recent posts by profile URL, exact creator
   lookup by email, bulk email extraction, video metrics and AI content analysis
   of TikTok and Instagram videos, free reads of existing tracked placements and
@@ -72,6 +73,9 @@ The API helper documents itself — use it rather than memorising parameters:
 | Export Excel from a search task | `search-export --task-id --output`; include `--project-id` for an owned website task |
 | Find creators matching a description | `search-v2 --mode fast\|standard\|beta` (default fast). Preview with `parse-v2 --mode`. |
 | Search with explicit tags or keywords | `search-v2 --mode tag --tags ...` or `search-v2 --mode keyword --keywords ...` |
+| Use the crawler hub (爬虫合辑) to find creators from platform posts, a hashtag, TikTok music or a profile's network | `source-discovery-quote` / `source-discovery-submit`. See [native and background crawlers](references/crawlers.md). |
+| Find hashtags used alongside a TikTok or Instagram hashtag, then collect creators under selected tags | `hashtag-discovery-tags`, then `hashtag-discovery-quote` / `hashtag-discovery-submit`. Use the [hashtag workflow](references/crawlers.md#expand-a-tiktok-or-instagram-hashtag) for later rounds. |
+| Start or check a background full keyword or hashtag crawl (达人全量抓取) | `full-discovery-quote` / `full-discovery-submit`, then `full-discovery-list`, `-status` or `-results`. See [crawler billing and progress](references/crawlers.md). |
 | Find creators similar to a URL | `similar` |
 | Get a creator's profile by URL | `kol` |
 | List recent posts for a creator profile URL | `creator-recent-posts` (0.1 AI credits per successful query) |
@@ -123,6 +127,11 @@ upgrade `@easykol/cli`. The bundled script and references update together.
 ## 2. Discovering Creators
 
 Turn a natural-language request into a shortlist of relevant creators.
+
+When the user specifies a native platform source or asks for background full
+collection, use the [crawler hub workflow](references/crawlers.md). Preserve the
+selected source, filters and scope. For content fit, apply the same
+[work evidence checks](references/creator-match-review.md) to crawler candidates.
 
 ### Choose a Mode
 

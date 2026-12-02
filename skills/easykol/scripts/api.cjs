@@ -2,10 +2,10 @@
 "use strict";
 
 // src/skill.ts
-var import_node_util2 = require("util");
+var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto2 = require("crypto");
+var import_node_crypto3 = require("crypto");
 
 // src/search.ts
 var import_node_crypto = require("crypto");
@@ -73,6 +73,9 @@ function required(value, name) {
 function isEmailMutation({ method = "GET", path: path2 }) {
   return path2.startsWith("/email/") && !["GET", "HEAD"].includes(method.toUpperCase());
 }
+function isDiscoveryCharge({ method, path: path2 }) {
+  return method === "POST" && (/^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2));
+}
 async function apiFetch(opts) {
   const cfg = loadConfig();
   if (!cfg.apiKey || !cfg.email) {
@@ -91,7 +94,7 @@ async function apiFetch(opts) {
       "content-type": "application/json"
     },
     body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0,
-    ...isEmailMutation(opts) ? { redirect: "manual" } : {},
+    ...isEmailMutation(opts) || isDiscoveryCharge(opts) ? { redirect: "manual" } : {},
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...opts.timeoutMs !== void 0 || opts.version === 2 ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4) } : {}
   });
@@ -109,6 +112,9 @@ async function apiCall(opts) {
     res = await apiFetch(opts);
   } catch (e) {
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) };
+  }
+  if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
+    return { ok: false, status: res.status, json: null, networkError: "Discovery request returned a redirect" };
   }
   if (isEmailMutation(opts) && res.status >= 300 && res.status < 400) {
     return {
@@ -231,22 +237,23 @@ function recordSearchSessionSpend(actualCost) {
   session.keyHint = cfg.apiKey ? maskKey(cfg.apiKey) : session.keyHint;
   saveSearchSession(session);
 }
-function reserveSearchTaskBudget(identity2, quota, confirmSpend) {
-  if (!Number.isSafeInteger(quota) || quota <= 0) fail(EXIT.PARAMS, "Invalid search quote in the saved request");
+function reserveSearchTaskBudget(identity, quota, confirmSpend) {
+  if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, "Invalid search quote in the saved request");
   const state = loadSearchSession();
-  const previous = state.reservations?.[identity2] ?? 0;
-  if (previous >= quota) return;
-  assertSearchSessionBudget(quota - previous, confirmSpend);
-  state.reservations = { ...state.reservations, [identity2]: quota };
-  state.spent += quota - previous;
+  const previous = state.reservations?.[identity];
+  if (previous !== void 0 && previous >= quota) return;
+  const increase = quota - (previous ?? 0);
+  assertSearchSessionBudget(increase, confirmSpend);
+  state.reservations = { ...state.reservations, [identity]: quota };
+  state.spent += increase;
   saveSearchSession(state);
 }
-function reconcileSearchTaskBudget(identity2, quota) {
+function reconcileSearchTaskBudget(identity, quota) {
   const state = loadSearchSession();
-  const reserved = state.reservations?.[identity2];
+  const reserved = state.reservations?.[identity];
   if (reserved === void 0) return;
   state.spent = Math.max(0, state.spent + quota - reserved);
-  state.reservations[identity2] = quota;
+  state.reservations[identity] = quota;
   saveSearchSession(state);
 }
 function countSearchResults(data) {
@@ -271,14 +278,14 @@ function scope() {
     ])
   ).digest("hex");
 }
-var identity = (key2) => (0, import_node_crypto.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
+var searchRequestIdentity = (key2) => (0, import_node_crypto.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
 var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs2.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   (0, import_node_fs2.writeFileSync)(file(entry.identity), JSON.stringify(entry), { mode: 384 });
 }
 function load(key2) {
-  const target = file(identity(key2));
+  const target = file(searchRequestIdentity(key2));
   return (0, import_node_fs2.existsSync)(target) ? JSON.parse((0, import_node_fs2.readFileSync)(target, "utf8")) : void 0;
 }
 function key(opts) {
@@ -294,9 +301,9 @@ function number(value, name, fallback) {
   return n;
 }
 var list = (value) => value === void 0 ? void 0 : value.split(",").map((v) => v.trim()).filter(Boolean);
-function quotedQuota(quote) {
-  const quota = Number(quote?.reserved) * 10;
-  if (quote?.unit !== "taskPoints" || !Number.isSafeInteger(quota) || quota <= 0)
+function quotedQuota(quote2) {
+  const quota = Number(quote2?.reserved) * 10;
+  if (quote2?.unit !== "taskPoints" || !Number.isSafeInteger(quota) || quota <= 0)
     fail(EXIT.NETWORK, "Invalid V2 quote; no paid search was submitted");
   return quota;
 }
@@ -653,7 +660,7 @@ var SEARCH_COMMANDS = [
         const input = searchInput(opts);
         const parsed = await prepareSearch(input);
         entry = {
-          identity: identity(idempotencyKey),
+          identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
@@ -686,7 +693,7 @@ var SEARCH_COMMANDS = [
         for (const name of (0, import_node_fs2.readdirSync)(journalDir)) {
           if (!name.endsWith(".json")) continue;
           const entry = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
-          if (entry.taskId === taskId2 && entry.identity === identity(entry.key))
+          if (entry.taskId === taskId2 && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task);
         }
       emit(task);
@@ -758,7 +765,7 @@ var SEARCH_COMMANDS = [
         if (!Number.isSafeInteger(nextQuota) || nextQuota <= 0)
           fail(EXIT.NETWORK, "The source task did not return a valid per-batch quote");
         entry = {
-          identity: identity(idempotencyKey),
+          identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path: target,
           projectId: opts.projectId,
@@ -775,8 +782,542 @@ var SEARCH_COMMANDS = [
   }
 ];
 
-// src/email.ts
+// src/discovery.ts
 var import_node_fs3 = require("fs");
+var import_node_crypto2 = require("crypto");
+var import_node_path3 = require("path");
+var import_node_util2 = require("util");
+var fullLaneOptions = {
+  "youtube-keyword": ["geo", "lang", "duration", "sort_by", "upload_date"],
+  "tiktok-keyword": ["region", "sortType", "publishTimeType"],
+  "instagram-keyword": ["searchType", "sortType"],
+  "tiktok-hashtag": [],
+  "instagram-hashtag": ["sortType"]
+};
+var fullFilters = [
+  "countries",
+  "languages",
+  "followerRanges",
+  "viewCountRanges",
+  "averageLikeCountRanges",
+  "hasEmail",
+  "isVerified",
+  "updatedWithin60Days",
+  "hasTkShop"
+];
+var sourceMethods = {
+  tiktok_keyword: { term: "searchInput", count: "maxCount", options: ["sortType", "publishTimeType"] },
+  tiktok_hashtag: { term: "tag", count: "maxVideoCount" },
+  tiktok_bgm: { term: "musicUrl", count: "maxVideoCount" },
+  tiktok_following: { term: "uniqueId", count: "maxCount" },
+  tiktok_followers: { term: "uniqueId", count: "maxCount" },
+  instagram_keyword: { term: "query", count: "maxVideoCount", options: ["contentType", "sortType"] },
+  instagram_hashtag: { term: "tag", count: "maxVideoCount", options: ["sortType"] },
+  instagram_following: { term: "username", count: "maxCount" },
+  instagram_followers: { term: "username", count: "maxCount" },
+  instagram_tagged: { term: "username", count: "maxVideoCount" },
+  instagram_recommended_list: { term: "profileUrls" },
+  youtube_keyword: { term: "searchInput", count: "maxVideoCount", options: ["geo", "lang", "duration", "sortBy", "uploadDate"] }
+};
+var project = { flags: "--project-id <id>", description: "own EasyKOL project ID (required for quote and submit)" };
+var term = { flags: "--term <text>", description: "search term, hashtag, username or music URL for this source" };
+var options = { flags: "--options-json <json>", description: "platform-specific options as a JSON object" };
+var taskIdOption = { flags: "--task-id <id>", description: "existing discovery task ID (required)" };
+var sourceOptions = [
+  project,
+  { flags: "--method <name>", description: Object.keys(sourceMethods).join(" | ") },
+  term,
+  { flags: "--seeds <list>", description: "instead of --term: comma-separated TikTok following usernames or Instagram recommended-list profile URLs" },
+  { flags: "--count <n>", description: "website collection count for this source; omitted uses its normal default" },
+  options
+];
+var fullOptions = [
+  project,
+  { flags: "--lane <name>", description: Object.keys(fullLaneOptions).join(" | ") },
+  term,
+  { flags: "--filters-json <json>", description: "website result filters as a JSON object" },
+  options
+];
+function intOption(raw, name, min, max = Number.MAX_SAFE_INTEGER) {
+  if (raw === void 0) return void 0;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n < min || n > max)
+    fail(EXIT.PARAMS, `Invalid ${name}: expected a whole number from ${min} to ${max}`);
+  return n;
+}
+function objectOption(raw, name, allowed) {
+  if (raw === void 0) return void 0;
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    fail(EXIT.PARAMS, `Invalid JSON for ${name}`);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    fail(EXIT.PARAMS, `${name} requires a JSON object`);
+  if (allowed && Object.keys(value).some((key2) => !allowed.includes(key2)))
+    fail(EXIT.PARAMS, `Unsupported property for ${name}; allowed: ${allowed.join(", ") || "none"}`);
+  return value;
+}
+function resultFilters2(raw) {
+  const filters = objectOption(raw, "--filters-json", fullFilters);
+  for (const field of ["followerRanges", "viewCountRanges", "averageLikeCountRanges"]) {
+    const ranges = filters[field];
+    if (ranges !== void 0 && (!Array.isArray(ranges) || ranges.some((range) => !range || typeof range !== "object" || Array.isArray(range) || Object.keys(range).length === 0 || Object.keys(range).some((key2) => key2 !== "min" && key2 !== "max"))))
+      fail(EXIT.PARAMS, `${field} requires ranges containing min and/or max`);
+  }
+  return filters;
+}
+function requestBody(kind, opts) {
+  const projectId2 = required(opts.projectId?.trim(), "--project-id");
+  if (kind === "full-discovery") {
+    const lane = required(opts.lane, "--lane");
+    if (!Object.hasOwn(fullLaneOptions, lane)) fail(EXIT.PARAMS, "Unsupported full discovery lane");
+    return {
+      lane,
+      projectId: projectId2,
+      term: required(opts.term?.trim(), "--term"),
+      ...opts.filtersJson === void 0 ? {} : { filters: resultFilters2(opts.filtersJson) },
+      ...opts.optionsJson === void 0 ? {} : { options: objectOption(opts.optionsJson, "--options-json", fullLaneOptions[lane]) }
+    };
+  }
+  const method = required(opts.method, "--method");
+  if (!Object.hasOwn(sourceMethods, method)) fail(EXIT.PARAMS, "Unsupported source discovery method");
+  const spec = sourceMethods[method];
+  const input = { method, projectId: projectId2 };
+  if (opts.seeds !== void 0) {
+    if (opts.term !== void 0 || !["tiktok_following", "instagram_recommended_list"].includes(method))
+      fail(EXIT.PARAMS, "--seeds replaces --term for tiktok_following or instagram_recommended_list");
+    const seeds = opts.seeds.split(",").map((s) => s.trim());
+    if (seeds.some((s) => !s)) fail(EXIT.PARAMS, "--seeds contains an empty entry");
+    input[method === "tiktok_following" ? "uniqueIds" : "profileUrls"] = seeds;
+  } else {
+    const value = required(opts.term?.trim(), "--term");
+    input[spec.term] = spec.term === "profileUrls" ? [value] : value;
+  }
+  if (opts.count !== void 0) {
+    if (!spec.count) fail(EXIT.PARAMS, "This method uses the number of provided seeds; omit --count");
+    input[spec.count] = intOption(opts.count, "--count", 1);
+  }
+  if (method === "tiktok_keyword") Object.assign(input, { sortType: 0, publishTimeType: 0 });
+  if (method === "instagram_keyword") input.contentType = "post";
+  return Object.assign(input, objectOption(opts.optionsJson, "--options-json", spec.options ?? []));
+}
+var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
+var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
+function keepReceipt(path2, value) {
+  (0, import_node_fs3.mkdirSync)(journal, { recursive: true, mode: 448 });
+  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto2.randomUUID)());
+  (0, import_node_fs3.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
+  try {
+    try {
+      (0, import_node_fs3.linkSync)(tmp, path2);
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+    return JSON.parse((0, import_node_fs3.readFileSync)(path2, "utf8"));
+  } finally {
+    (0, import_node_fs3.rmSync)(tmp, { force: true });
+  }
+}
+function taskPath(kind, id2) {
+  return `/${kind}/tasks/${encodeURIComponent(id2)}`;
+}
+function settleFullTask(task, id2) {
+  if (typeof task.chargedPoints !== "number") return;
+  const actual = task.chargedPoints * 10;
+  if (Number.isSafeInteger(actual) && actual >= 0) reconcileSearchTaskBudget(id2, actual);
+}
+async function status(kind, id2) {
+  const task = await apiRequest({ path: taskPath(kind, id2), timeoutMs: 3e4 });
+  if (kind === "full-discovery" && task?.taskId === id2) {
+    const ref = receiptPath(searchRequestIdentity(`${kind}:task:${id2}`), "reservation");
+    if ((0, import_node_fs3.existsSync)(ref)) settleFullTask(task, JSON.parse((0, import_node_fs3.readFileSync)(ref, "utf8")));
+  }
+  return task;
+}
+function quote(kind, body2) {
+  return apiRequest({ method: "POST", path: `/${kind}/quote`, body: body2, timeoutMs: 3e4 });
+}
+async function charge(path2, body2, reservation, recovery) {
+  let response;
+  try {
+    response = await apiCall({ method: "POST", path: path2, body: body2, timeoutMs: 6e4 });
+  } catch {
+    fail(EXIT.NETWORK, recovery);
+  }
+  if (!response.ok) {
+    if (response.networkError || response.status >= 500 || [408, 429].includes(response.status))
+      fail(EXIT.NETWORK, recovery);
+    if (response.status !== 409) reconcileSearchTaskBudget(reservation, 0);
+    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, response);
+  }
+  return response.json?.data ?? response.json;
+}
+async function submit2(kind, opts) {
+  const key2 = required(opts.idempotencyKey, "--idempotency-key");
+  const validKey = kind === "full-discovery" ? /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i : /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
+  if (!validKey.test(key2)) fail(EXIT.PARAMS, kind === "full-discovery" ? "Full discovery requires a stable UUID for --idempotency-key" : "--idempotency-key must contain 8\u2013128 letters, digits, periods, underscores, colons or hyphens and start with a letter or digit");
+  const input = requestBody(kind, opts);
+  const id2 = searchRequestIdentity(`${kind}:submission:${key2}`);
+  const receipt = receiptPath(id2, "intent");
+  const conflict = "This idempotency key belongs to a different discovery request";
+  if ((0, import_node_fs3.existsSync)(receipt) && !(0, import_node_util2.isDeepStrictEqual)(JSON.parse((0, import_node_fs3.readFileSync)(receipt, "utf8")), input))
+    fail(EXIT.PARAMS, conflict);
+  const created = receiptPath(id2, "created");
+  if ((0, import_node_fs3.existsSync)(created)) return emit(await status(kind, JSON.parse((0, import_node_fs3.readFileSync)(created, "utf8"))));
+  const price = await quote(kind, input);
+  let quota = 0;
+  if (kind === "source-discovery") {
+    quota = price?.taskPoints * 10;
+    if (price?.method !== input.method || typeof price.taskPoints !== "number" || !Number.isSafeInteger(quota) || quota <= 0)
+      fail(EXIT.NETWORK, "Invalid source discovery quote; no task was submitted");
+  } else {
+    if (price?.lane !== input.lane || price?.projectId !== input.projectId || price?.billingBasis !== "delivered_creators" || price?.totalPoints !== null || !Number.isSafeInteger(price.creatorsPerUnit) || price.creatorsPerUnit <= 0 || !Number.isFinite(price.pointsPerUnit) || price.pointsPerUnit <= 0)
+      fail(EXIT.NETWORK, "Invalid full discovery quote; no task was submitted");
+    if (!opts.confirmSpend)
+      fail(EXIT.BUDGET, `Full discovery bills ${price.pointsPerUnit} AI credits per ${price.creatorsPerUnit} delivered creators; the total has no quoted cap. Use --confirm-spend only with approval for that billing basis.`);
+  }
+  if (!(0, import_node_util2.isDeepStrictEqual)(keepReceipt(receipt, input), input)) fail(EXIT.PARAMS, conflict);
+  reserveSearchTaskBudget(id2, quota, Boolean(opts.confirmSpend));
+  const body2 = { ...input, [kind === "full-discovery" ? "submissionId" : "idempotencyKey"]: key2 };
+  const recover = `Outcome uncertain. Repeat the same command with --idempotency-key ${key2} to recover this task.`;
+  const task = await charge(`/${kind}/tasks`, body2, id2, recover);
+  if (typeof task?.taskId !== "string" || !task.taskId || typeof task.status !== "string" || task.projectId !== input.projectId || (kind === "full-discovery" ? task.lane !== input.lane : task.method !== input.method))
+    fail(EXIT.NETWORK, recover);
+  if (kind === "full-discovery") {
+    keepReceipt(receiptPath(searchRequestIdentity(`${kind}:task:${task.taskId}`), "reservation"), id2);
+    settleFullTask(task, id2);
+  }
+  keepReceipt(created, task.taskId);
+  emit(task);
+}
+async function settle(opts) {
+  const taskId2 = required(opts.taskId?.trim(), "--task-id");
+  const max = opts.maxPoints === void 0 ? void 0 : Number(opts.maxPoints);
+  if (max !== void 0 && (!opts.maxPoints.trim() || !Number.isFinite(max) || max < 0))
+    fail(EXIT.PARAMS, "--max-points must be a nonnegative number");
+  const task = await status("full-discovery", taskId2);
+  if (task?.taskId !== taskId2) fail(EXIT.NETWORK, "The API did not confirm the requested task ID");
+  if (task.status === "COMPLETED") return emit(task);
+  if (task.status !== "RESULT_READY") fail(EXIT.PARAMS, "This task has no result awaiting settlement");
+  const pending = task.pendingSettlement;
+  const quota = pending?.points * 10;
+  if (typeof pending?.points !== "number" || !Number.isSafeInteger(quota) || quota < 0 || !Number.isSafeInteger(pending?.creators) || pending.creators < 0)
+    fail(EXIT.NETWORK, "Unable to verify the frozen settlement amount; read the existing task status");
+  if (!opts.confirmSpend || max !== void 0 && pending.points > max)
+    fail(EXIT.BUDGET, `The existing task has ${pending.creators} creators awaiting settlement for ${pending.points} AI credits. Use --confirm-spend with approval for this amount and an adequate --max-points if provided.`);
+  const byTask = searchRequestIdentity(`full-discovery:task:${taskId2}`);
+  const reservation = keepReceipt(receiptPath(byTask, "reservation"), byTask);
+  reserveSearchTaskBudget(reservation, quota, true);
+  const path2 = taskPath("full-discovery", taskId2);
+  const recover = `Settlement outcome uncertain. Read full-discovery-status --task-id ${taskId2} before retrying settlement on the same task.`;
+  const result = await charge(`${path2}/settle`, {}, reservation, recover);
+  if (result?.taskId !== taskId2 || result.status !== "COMPLETED" || typeof result.chargedPoints !== "number")
+    fail(EXIT.NETWORK, recover);
+  settleFullTask(result, reservation);
+  emit(result);
+}
+function commands(kind) {
+  const full = kind === "full-discovery";
+  const input = full ? fullOptions : sourceOptions;
+  const pageOptions = full ? [
+    { flags: "--offset <n>", description: "nextOffset from the previous page (default 0)" },
+    { flags: "--limit <n>", description: "page size 1\u2013100 (default 50)" }
+  ] : [
+    { flags: "--page <n>", description: "page number starting at 1" },
+    { flags: "--page-size <n>", description: "page size 1\u2013100 (default 20)" }
+  ];
+  return [
+    {
+      name: `${kind}-quote`,
+      summary: "Quote the website collection parameters",
+      billing: "free",
+      options: input,
+      async run(opts) {
+        emit(await quote(kind, requestBody(kind, opts)));
+      }
+    },
+    {
+      name: `${kind}-submit`,
+      summary: "Submit once and return the task ID for checking progress",
+      billing: full ? "website rate per delivered creator; final total depends on results" : "website source-discovery quote",
+      options: [
+        ...input,
+        { flags: "--idempotency-key <key>", description: full ? "stable UUID required for submission and retries" : "stable 8\u2013128 character key required for submission and retries" },
+        { flags: "--confirm-spend", description: full ? "approve a result-based total without a quoted maximum" : "use granted approval to exceed the local search session budget" }
+      ],
+      async run(opts) {
+        await submit2(kind, opts);
+      }
+    },
+    {
+      name: `${kind}-status`,
+      summary: "Read status and available progress for an existing task",
+      billing: "free",
+      options: [taskIdOption],
+      async run(opts) {
+        emit(await status(kind, required(opts.taskId, "--task-id")));
+      }
+    },
+    {
+      name: `${kind}-results`,
+      summary: "Read a page of results from an existing task",
+      billing: "free",
+      options: [taskIdOption, ...pageOptions],
+      async run(opts) {
+        const query = full ? { offset: intOption(opts.offset, "--offset", 0)?.toString(), limit: intOption(opts.limit, "--limit", 1, 100)?.toString() } : { page: intOption(opts.page, "--page", 1)?.toString(), pageSize: intOption(opts.pageSize, "--page-size", 1, 100)?.toString() };
+        emit(await apiRequest({ path: `${taskPath(kind, required(opts.taskId, "--task-id"))}/results`, query, timeoutMs: 3e4 }));
+      }
+    }
+  ];
+}
+var DISCOVERY_COMMANDS = [
+  ...commands("source-discovery"),
+  ...commands("full-discovery"),
+  {
+    name: "full-discovery-settle",
+    summary: "Settle frozen results on the same task after the prior balance was insufficient",
+    billing: "pendingSettlement.points shown by status; already completed tasks are read for free",
+    options: [
+      taskIdOption,
+      { flags: "--confirm-spend", description: "use existing user approval for the exact outstanding settlement amount" },
+      { flags: "--max-points <n>", description: "optional maximum authorized outstanding charge in AI credits" }
+    ],
+    async run(opts) {
+      await settle(opts);
+    }
+  },
+  {
+    name: "full-discovery-list",
+    summary: "List your background discovery tasks",
+    billing: "free",
+    options: [
+      project,
+      { flags: "--cursor <cursor>", description: "opaque nextCursor from the previous page" },
+      { flags: "--limit <n>", description: "page size 1\u201350 (default 20)" }
+    ],
+    async run(opts) {
+      emit(await apiRequest({ path: "/full-discovery/tasks", timeoutMs: 3e4, query: {
+        projectId: opts.projectId,
+        cursor: opts.cursor,
+        limit: intOption(opts.limit, "--limit", 1, 50)?.toString()
+      } }));
+    }
+  }
+];
+
+// src/hashtag-discovery.ts
+var import_node_fs4 = require("fs");
+var import_node_util3 = require("util");
+var rootOption = { flags: "--root-task-id <id>", description: "original TikTok or Instagram source-discovery hashtag task ID" };
+var batchOption = { flags: "--batch-id <id>", description: "stable batch ID (1\u2013100 characters); reuse the same ID to recover a round" };
+var childOption = { flags: "--task-id <id>", description: "child task ID from this batch" };
+var roundOptions = [
+  rootOption,
+  { flags: "--mode <name>", description: "select (first batch) or continue (another round)" },
+  { flags: "--items-json <array>", description: 'selected tags and per-tag counts: [{"tag":"fern","maxVideoCount":300}]' }
+];
+var spendOptions = [
+  { flags: "--max-points <n>", description: "maximum AI credits authorized for this operation" },
+  { flags: "--confirm-spend", description: "use existing authorization to exceed the rolling session budget" }
+];
+function rootId(opts) {
+  return required(opts.rootTaskId?.trim(), "--root-task-id");
+}
+function batchId(opts) {
+  const value = required(opts.batchId?.trim(), "--batch-id");
+  if (value.length > 100) fail(EXIT.PARAMS, "--batch-id is longer than 100 characters");
+  return value;
+}
+var rootPath = (id2) => `/source-discovery/hashtag/${encodeURIComponent(id2)}`;
+var batchPath = (id2, batch) => `${rootPath(id2)}/batches/${encodeURIComponent(batch)}`;
+var normalize = (tag) => tag.replace("#", "").trim().replace(/ /g, "").toLowerCase();
+function roundInput(opts) {
+  if (!["select", "continue"].includes(opts.mode)) fail(EXIT.PARAMS, "--mode must be select or continue");
+  const raw = required(opts.itemsJson, "--items-json");
+  let values;
+  try {
+    values = JSON.parse(raw);
+  } catch {
+    fail(EXIT.PARAMS, "Invalid JSON for --items-json");
+  }
+  if (!Array.isArray(values) || !values.length || values.length > 51) fail(EXIT.PARAMS, "Select 1\u201351 tags");
+  const seen = /* @__PURE__ */ new Set();
+  const items = values.map((v) => {
+    if (typeof v?.tag !== "string" || !Number.isSafeInteger(v.maxVideoCount) || v.maxVideoCount < 1 || Object.keys(v).some((k) => !["tag", "maxVideoCount"].includes(k))) fail(EXIT.PARAMS, "Each item requires tag and a positive integer maxVideoCount");
+    const tag = normalize(v.tag);
+    if (!tag || seen.has(tag)) fail(EXIT.PARAMS, "Selected tags must be nonempty and unique");
+    seen.add(tag);
+    return { tag, maxVideoCount: v.maxVideoCount };
+  });
+  if (opts.mode === "select" && items.some((i) => i.maxVideoCount !== items[0].maxVideoCount))
+    fail(EXIT.PARAMS, "First-batch selections use the same count per tag");
+  return { mode: opts.mode, items };
+}
+function rawQuota(points) {
+  const value = points * 10;
+  if (typeof points !== "number" || !Number.isSafeInteger(value) || value <= 0)
+    fail(EXIT.NETWORK, "The hashtag collection price is missing or invalid");
+  return value;
+}
+async function quoteRound(root, input) {
+  const state = await apiRequest({ path: rootPath(root), timeoutMs: 3e4 });
+  if (state?.rootTaskId !== root || !["TIKTOK", "INSTAGRAM"].includes(state.platform) || !Array.isArray(state.tags))
+    fail(EXIT.NETWORK, "The response did not identify the requested hashtag root");
+  if (!state.canCreateBatch || state.superseded) fail(EXIT.PARAMS, "This root task cannot start another batch; read its status and superseded flag");
+  if (!Number.isSafeInteger(state.videoStep) || state.videoStep <= 0 || !Number.isSafeInteger(state.maxVideoCount))
+    fail(EXIT.NETWORK, "Invalid hashtag discovery pricing metadata");
+  const perStep = rawQuota(state.pointsPerStep);
+  const items = input.items.map((item) => {
+    const tag = state.tags.find((t) => t.tag === item.tag);
+    if (!tag || tag.running || tag.hasMore !== true) fail(EXIT.PARAMS, `Tag unavailable for collection: ${item.tag}`);
+    if (item.maxVideoCount % state.videoStep !== 0 || item.maxVideoCount > state.maxVideoCount)
+      fail(EXIT.PARAMS, `Count for ${item.tag} must be a multiple of ${state.videoStep}, up to ${state.maxVideoCount}`);
+    return { ...item, taskPoints: item.maxVideoCount / state.videoStep * perStep / 10 };
+  });
+  const totalTaskPoints = items.reduce((sum, item) => sum + rawQuota(item.taskPoints), 0) / 10;
+  return { rootTaskId: root, mode: input.mode, items, totalTaskPoints };
+}
+function checkPrice(points, max) {
+  const quota = rawQuota(points);
+  if (max !== void 0) {
+    if (!max.trim() || !Number.isFinite(Number(max)) || Number(max) < 0) fail(EXIT.PARAMS, "--max-points must be a nonnegative number");
+    if (points > Number(max)) fail(EXIT.BUDGET, `This operation costs ${points} AI credits, above --max-points ${max}`);
+  }
+  return quota;
+}
+async function readBatch(root, batch, optional = false) {
+  const r = await apiCall({ path: batchPath(root, batch), timeoutMs: 3e4 });
+  if (!r.ok) {
+    if (optional && r.status === 404) return void 0;
+    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, r);
+  }
+  const data = r.json?.data ?? r.json;
+  if (data?.rootTaskId !== root || data.batchId !== batch || !Array.isArray(data.items) || !Array.isArray(data.tasks))
+    fail(EXIT.NETWORK, "The response did not identify the requested hashtag batch");
+  return data;
+}
+function matchesRound(batch, input, hasReceipt) {
+  const accepted = batch.items.map(({ tag, maxVideoCount }) => ({ tag, maxVideoCount }));
+  const requested = batch.requestedItems ?? (hasReceipt ? input.items : accepted);
+  return batch.mode === input.mode && (0, import_node_util3.isDeepStrictEqual)(requested, input.items) && accepted.length > 0 && new Set(accepted.map((i) => i.tag)).size === accepted.length && accepted.every((i) => input.items.some((selection) => selection.tag === i.tag && selection.maxVideoCount === i.maxVideoCount)) && rawQuota(batch.totalTaskPoints) === batch.items.reduce((sum, i) => sum + rawQuota(i.taskPoints), 0);
+}
+async function submitRound(opts) {
+  const root = rootId(opts), batch = batchId(opts), input = roundInput(opts);
+  const id2 = searchRequestIdentity(`hashtag:batch:${batch}`);
+  const path2 = receiptPath(id2, "intent");
+  const request = { rootTaskId: root, ...input };
+  const prior = (0, import_node_fs4.existsSync)(path2) ? JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8")) : void 0;
+  if (prior && !(0, import_node_util3.isDeepStrictEqual)(prior.request, request)) fail(EXIT.PARAMS, "This batch ID belongs to another round");
+  const existing = await readBatch(root, batch, true);
+  if (existing) {
+    if (!matchesRound(existing, input, Boolean(prior))) fail(EXIT.PARAMS, "This batch ID already has different selections");
+    reconcileSearchTaskBudget(id2, rawQuota(existing.totalTaskPoints));
+    return emit(existing);
+  }
+  const points = prior?.points ?? (await quoteRound(root, input)).totalTaskPoints;
+  const quota = checkPrice(points, opts.maxPoints);
+  const saved = keepReceipt(path2, { request, points });
+  if (!(0, import_node_util3.isDeepStrictEqual)(saved.request, request) || saved.points !== points) fail(EXIT.PARAMS, "This batch ID belongs to another quote");
+  reserveSearchTaskBudget(id2, quota, Boolean(opts.confirmSpend));
+  const recover = `Outcome uncertain. Read hashtag-discovery-batch --root-task-id ${root} --batch-id ${batch}; recover only with the original batch ID.`;
+  const result = await charge(`${rootPath(root)}/batches`, { batchId: batch, ...input, maxTaskPoints: points }, id2, recover);
+  if (result?.rootTaskId !== root || result.batchId !== batch || !Array.isArray(result.items) || !Array.isArray(result.tasks) || !matchesRound(result, input, true) || result.totalTaskPoints > points)
+    fail(EXIT.NETWORK, recover);
+  reconcileSearchTaskBudget(id2, rawQuota(result.totalTaskPoints));
+  emit(result);
+}
+async function retryChild(opts) {
+  const root = rootId(opts), batch = batchId(opts), child = required(opts.taskId?.trim(), "--task-id");
+  const id2 = searchRequestIdentity(`hashtag:retry:${root}:${child}`);
+  const state = await readBatch(root, batch);
+  const acknowledged = receiptPath(id2, "created");
+  const knownId = (0, import_node_fs4.existsSync)(acknowledged) ? JSON.parse((0, import_node_fs4.readFileSync)(acknowledged, "utf8")) : void 0;
+  const replacement = state.tasks.find((t) => t.manualRetryOfTaskId === child || t.taskId === knownId);
+  if (replacement) return emit({ task: replacement, batch: state });
+  const previous = state.tasks.find((t) => t.taskId === child);
+  const path2 = receiptPath(id2, "intent");
+  const prior = (0, import_node_fs4.existsSync)(path2) ? JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8")) : void 0;
+  if (prior && prior.batch !== batch) fail(EXIT.PARAMS, "This child retry belongs to a different batch");
+  if (!prior && (!previous || previous.status !== "FAILED" || previous.isTerminated))
+    fail(EXIT.PARAMS, "The selected child is not a failed, retryable task in this batch");
+  const points = prior?.points ?? state.items.find((i) => i.tag === previous?.tag)?.taskPoints;
+  const quota = checkPrice(points, opts.maxPoints);
+  const saved = keepReceipt(path2, { batch, points });
+  if (saved.batch !== batch || saved.points !== points) fail(EXIT.PARAMS, "Different outstanding retry quote for this child");
+  reserveSearchTaskBudget(id2, quota, Boolean(opts.confirmSpend));
+  const recover = `Retry outcome uncertain. Read hashtag-discovery-batch --root-task-id ${root} --batch-id ${batch}. Recover only with the same failed child ID ${child}.`;
+  const data = await charge(`${rootPath(root)}/tasks/${encodeURIComponent(child)}/retry`, { maxTaskPoints: points }, id2, recover);
+  if (typeof data?.task?.taskId !== "string" || data.task.taskId === child || data.batch?.batchId !== batch || data.batch.rootTaskId !== root || !data.batch.tasks?.some((t) => t.taskId === data.task.taskId))
+    fail(EXIT.NETWORK, recover);
+  keepReceipt(acknowledged, data.task.taskId);
+  emit(data);
+}
+var HASHTAG_COMMANDS = [
+  {
+    name: "hashtag-discovery-tags",
+    summary: "Read the source hashtag, related suggestions and continuation availability",
+    billing: "free",
+    options: [rootOption],
+    async run(opts) {
+      emit(await apiRequest({ path: rootPath(rootId(opts)), timeoutMs: 3e4 }));
+    }
+  },
+  {
+    name: "hashtag-discovery-quote",
+    summary: "Quote the exact tags and quantities for one selection or continuation",
+    billing: "free",
+    options: roundOptions,
+    async run(opts) {
+      emit(await quoteRound(rootId(opts), roundInput(opts)));
+    }
+  },
+  {
+    name: "hashtag-discovery-submit",
+    summary: "Create or recover one batch for the original hashtag task",
+    billing: "sum of the per-tag prices in the round quote",
+    options: [...roundOptions, batchOption, ...spendOptions],
+    run: submitRound
+  },
+  {
+    name: "hashtag-discovery-batch",
+    summary: "Read a batch and its child task IDs and statuses",
+    billing: "free",
+    options: [rootOption, batchOption],
+    async run(opts) {
+      emit(await readBatch(rootId(opts), batchId(opts)));
+    }
+  },
+  {
+    name: "hashtag-discovery-results",
+    summary: "Read one page of a child task\u2019s matched creators",
+    billing: "free",
+    options: [
+      rootOption,
+      childOption,
+      { flags: "--page <n>", description: "page number, starting at 1" },
+      { flags: "--page-size <n>", description: "page size, 1\u2013100" }
+    ],
+    async run(opts) {
+      const task = required(opts.taskId?.trim(), "--task-id");
+      emit(await apiRequest({ path: `${rootPath(rootId(opts))}/tasks/${encodeURIComponent(task)}/results`, timeoutMs: 3e4, query: {
+        page: intOption(opts.page, "--page", 1, 21474836)?.toString(),
+        pageSize: intOption(opts.pageSize, "--page-size", 1, 100)?.toString()
+      } }));
+    }
+  },
+  {
+    name: "hashtag-discovery-retry",
+    summary: "Retry the original failed child once at its saved per-tag price",
+    billing: "one new collection for the failed tag; reuses the original failed task ID on recovery",
+    options: [rootOption, batchOption, childOption, ...spendOptions],
+    run: retryChild
+  }
+];
+
+// src/email.ts
+var import_node_fs5 = require("fs");
 var bodyOptions = [
   {
     flags: "--body-file <path>",
@@ -798,7 +1339,7 @@ async function body(opts) {
   let parsed;
   try {
     parsed = JSON.parse(
-      path2 === "-" ? await readStdin() : (0, import_node_fs3.readFileSync)(path2, "utf8")
+      path2 === "-" ? await readStdin() : (0, import_node_fs5.readFileSync)(path2, "utf8")
     );
   } catch {
     fail(EXIT.PARAMS, "Body must be valid UTF-8 JSON");
@@ -807,10 +1348,10 @@ async function body(opts) {
     fail(EXIT.PARAMS, "Body must be a JSON object");
   return parsed;
 }
-async function submitEmailChange(options, reportUncertain) {
+async function submitEmailChange(options2, reportUncertain) {
   let result;
   try {
-    result = await apiCall(options);
+    result = await apiCall(options2);
   } catch {
     return reportUncertain();
   }
@@ -836,12 +1377,12 @@ function failUncertainFollowups() {
     }
   );
 }
-function command(name, summary, options, run) {
+function command(name, summary, options2, run) {
   return {
     name,
     summary,
     billing: "no extra API task points; existing web email rules apply",
-    options,
+    options: options2,
     run
   };
 }
@@ -1293,10 +1834,10 @@ async function pollTask(path2, intervalMs = 3e3, timeoutMs = 12e4, requestTimeou
     if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
     if (!r.ok) failHttp(base, r);
     const task = r.json?.data ?? r.json;
-    const status = task?.status ?? "";
-    if (status === "COMPLETED") return task;
-    if (status === "FAILED" || status === "CANCELLED") {
-      fail(EXIT.GENERIC, `Task ${status.toLowerCase()}: ${task?.error ?? "unknown error"}`);
+    const status2 = task?.status ?? "";
+    if (status2 === "COMPLETED") return task;
+    if (status2 === "FAILED" || status2 === "CANCELLED") {
+      fail(EXIT.GENERIC, `Task ${status2.toLowerCase()}: ${task?.error ?? "unknown error"}`);
     }
     await new Promise((res) => setTimeout(res, intervalMs));
   }
@@ -1571,7 +2112,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto2.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto3.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -1762,6 +2303,8 @@ var API_COMMANDS = [
     }
   },
   ...SEARCH_COMMANDS,
+  ...DISCOVERY_COMMANDS,
+  ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS
 ];
@@ -1775,15 +2318,15 @@ function describe(cmd) {
 }
 
 // src/skill.ts
-var commands = API_COMMANDS.map((command2) => command2.name === "auth" ? { ...command2, options: command2.options.filter((o) => !o.flags.startsWith("--key ")) } : command2);
+var commands2 = API_COMMANDS.map((command2) => command2.name === "auth" ? { ...command2, options: command2.options.filter((o) => !o.flags.startsWith("--key ")) } : command2);
 async function main() {
   const [name, ...args] = process.argv.slice(2);
   if (name === "--version") return void process.stdout.write(`${CLI_VERSION}
 `);
   if (!name || name === "--help" || name === "schema") {
-    const found = args[0] && args[0] !== "--all" ? commands.find((c) => c.name === args[0]) : void 0;
+    const found = args[0] && args[0] !== "--all" ? commands2.find((c) => c.name === args[0]) : void 0;
     if (args[0] && args[0] !== "--all" && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`);
-    return emit(found ? describe(found) : { commands: commands.map(describe) });
+    return emit(found ? describe(found) : { commands: commands2.map(describe) });
   }
   if (name === "exit-codes") return emit(EXIT);
   if (name === "doctor") {
@@ -1805,18 +2348,18 @@ async function main() {
       reachable
     });
   }
-  const command2 = commands.find((c) => c.name === name);
+  const command2 = commands2.find((c) => c.name === name);
   if (!command2) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`);
   if (args.includes("--help")) return emit(describe(command2));
-  const options = {};
+  const options2 = {};
   for (const option of command2.options) {
     const match = /^--([a-z0-9-]+)(?:\s+([<[]))?/.exec(option.flags);
     if (!match) throw new Error(`Unsupported option definition: ${option.flags}`);
-    options[match[1]] = { type: match[2] ? "string" : "boolean" };
+    options2[match[1]] = { type: match[2] ? "string" : "boolean" };
   }
   let values;
   try {
-    values = (0, import_node_util2.parseArgs)({ args, options, strict: true, allowPositionals: false }).values;
+    values = (0, import_node_util4.parseArgs)({ args, options: options2, strict: true, allowPositionals: false }).values;
   } catch (error) {
     fail(EXIT.PARAMS, error.message);
   }

@@ -109,6 +109,13 @@ function isEmailMutation({ method = 'GET', path }: CallOptions): boolean {
   return path.startsWith('/email/') && !['GET', 'HEAD'].includes(method.toUpperCase())
 }
 
+function isDiscoveryCharge({ method, path }: CallOptions): boolean {
+  return method === 'POST' && (
+    /^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path) ||
+    /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path)
+  )
+}
+
 async function apiFetch(opts: CallOptions): Promise<Response> {
   const cfg = loadConfig()
   if (!cfg.apiKey || !cfg.email) {
@@ -134,7 +141,7 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       'content-type': 'application/json',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    ...(isEmailMutation(opts) ? { redirect: 'manual' as const } : {}),
+    ...((isEmailMutation(opts) || isDiscoveryCharge(opts)) ? { redirect: 'manual' as const } : {}),
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...(opts.timeoutMs !== undefined || opts.version === 2
       ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000) }
@@ -159,6 +166,9 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) }
   }
 
+  if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
+    return { ok: false, status: res.status, json: null, networkError: 'Discovery request returned a redirect' }
+  }
   if (isEmailMutation(opts) && res.status >= 300 && res.status < 400) {
     return {
       ok: false,
@@ -304,13 +314,14 @@ export function recordSearchSessionSpend(actualCost: number): void {
 
 /** v2 quotes are task points; keep the shared session guard in raw quota (10 per point). */
 export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean): void {
-  if (!Number.isSafeInteger(quota) || quota <= 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
+  if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
   const state = loadSearchSession()
-  const previous = state.reservations?.[identity] ?? 0
-  if (previous >= quota) return
-  assertSearchSessionBudget(quota - previous, confirmSpend)
+  const previous = state.reservations?.[identity]
+  if (previous !== undefined && previous >= quota) return
+  const increase = quota - (previous ?? 0)
+  assertSearchSessionBudget(increase, confirmSpend)
   state.reservations = { ...state.reservations, [identity]: quota }
-  state.spent += quota - previous
+  state.spent += increase
   saveSearchSession(state)
 }
 

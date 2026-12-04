@@ -32,7 +32,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.3.0";
+var CLI_VERSION = "0.4.0";
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
 var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");

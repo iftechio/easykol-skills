@@ -374,17 +374,23 @@ export function recordSearchSessionSpend(actualCost: number): void {
 }
 
 /** v2 quotes are task points; keep the shared session guard in raw quota (10 per point). */
-export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean): void {
+export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean, allowPartial = false): boolean {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
+  let reserved = true
   updateSearchSession(state => {
     const previous = state.reservations?.[identity]
     if (previous !== undefined && previous >= quota) return false
     const increase = quota - (previous ?? 0)
+    if (allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+      reserved = false
+      return false
+    }
     assertSearchSessionBudget(increase, confirmSpend, state)
     state.reservations = { ...state.reservations, [identity]: quota }
     state.spent += increase
     return true
   })
+  return reserved
 }
 
 export function reconcileSearchTaskBudget(identity: string, quota: number): void {

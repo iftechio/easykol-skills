@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -37,6 +38,8 @@ interface Journal {
   input?: any
   body: any
   quotedQuota: number
+  fill?: { target: number; maxBatches: number }
+  searchRoundId?: string
   taskId?: string
   projectId?: string
 }
@@ -56,7 +59,12 @@ export const searchRequestIdentity = (key: string) => createHash('sha256').updat
 const file = (id: string) => join(journalDir, `${id}.json`)
 function save(entry: Journal) {
   mkdirSync(journalDir, { recursive: true, mode: 0o700 })
-  writeFileSync(file(entry.identity), JSON.stringify(entry), { mode: 0o600 })
+  const target = file(entry.identity)
+  const temp = target + '.' + randomUUID() + '.tmp'
+  try {
+    writeFileSync(temp, JSON.stringify(entry), { mode: 0o600, flag: 'wx' })
+    renameSync(temp, target)
+  } finally { rmSync(temp, { force: true }) }
 }
 function load(key: string): Journal | undefined {
   const target = file(searchRequestIdentity(key))
@@ -86,6 +94,12 @@ function quotedQuota(quote: any): number {
   if (quote?.unit !== 'taskPoints' || !Number.isSafeInteger(quota) || quota <= 0)
     fail(EXIT.NETWORK, 'Invalid V2 quote; no paid search was submitted')
   return quota
+}
+function roundId(opts: any): string | undefined {
+  const id = opts.roundId ?? process.env.EASYKOL_SEARCH_ROUND_ID
+  if (id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(id))
+    fail(EXIT.PARAMS, '--round-id must be 8–128 characters, starting with a letter or digit')
+  return id
 }
 export function searchInput(opts: any) {
   if ((opts.audience || opts.idealInfluencer) && !opts.product)
@@ -142,6 +156,7 @@ export function searchInput(opts: any) {
   return JSON.parse(
     JSON.stringify({
       searchMode,
+      searchRoundId: roundId(opts),
       searchDataMode: opts.searchDataMode,
       platform,
       sentence: direct ? opts.sentence : required(opts.sentence, '--sentence'),
@@ -192,6 +207,7 @@ export function searchInput(opts: any) {
   )
 }
 const inputOptions: OptionDef[] = [
+  { flags: '--round-id <id>', description: 'reuse the first searchRoundId across all queries for this brief; omit for a new brief' },
   {
     flags: '--mode <mode>',
     description: 'fast (default) | standard | beta | tag | keyword',
@@ -298,6 +314,18 @@ const paidOptions: OptionDef[] = [
   },
   ...waitOptions,
 ]
+const fillOptions: OptionDef[] = [
+  { flags: '--target <n>', description: 'return this many new unique accounts, reading all free pages before continuing' },
+  { flags: '--max-batches <n>', description: 'authorized total batches including the first request; default to the initial batch count' },
+]
+function fillPlan(opts: any, initial: number): Journal['fill'] {
+  if (opts.target === undefined && opts.maxBatches === undefined) return
+  const target = number(opts.target, '--target')
+  const maxBatches = number(opts.maxBatches, '--max-batches', initial)!
+  if (!target || !Number.isSafeInteger(target) || !Number.isSafeInteger(maxBatches) || maxBatches < initial)
+    fail(EXIT.PARAMS, 'Use a positive integer --target and an integer --max-batches covering the initial batches')
+  return { target, maxBatches }
+}
 const projectOption = {
   flags: '--project-id <id>',
   description: 'own project ID required for tasks created in the web app',
@@ -360,13 +388,11 @@ async function prepareSearch(input: Record<string, unknown>) {
     fail(EXIT.PARAMS, `The search API did not preserve these inputs: ${changed.join(', ')}. No paid search was submitted.`)
   return parsed
 }
-async function deliver(entry: Journal, initial: any, opts: any) {
+async function poll(entry: Journal, initial: any, opts: any, deadline: number, requireFinal: boolean) {
   let task = initial
-  const timeout = number(opts.timeout, '--timeout', 120)!
-  const deadline = Date.now() + timeout * 1000
   while (
     opts.wait !== false &&
-    !task.resultsReady &&
+    (requireFinal || !task.resultsReady) &&
     !['COMPLETED', 'FAILED'].includes(task.status) &&
     Date.now() < deadline
   ) {
@@ -385,7 +411,15 @@ async function deliver(entry: Journal, initial: any, opts: any) {
       )
     task = r.json?.data ?? r.json
   }
+  if (!task || task.taskId !== entry.taskId || (entry.searchRoundId && task.searchRoundId !== entry.searchRoundId))
+    fail(EXIT.NETWORK, 'The API did not confirm the saved search round. Resume the original request before new work.')
   reconcile(entry, task)
+  return task
+}
+async function deliver(entry: Journal, initial: any, opts: any) {
+  const deadline = Date.now() + number(opts.timeout, '--timeout', 120)! * 1000
+  if (entry.fill && opts.wait !== false) return fillSearch(entry, initial, opts, deadline)
+  const task = await poll(entry, initial, opts, deadline, false)
   emit({
     ...task,
     idempotencyKey: entry.key,
@@ -397,9 +431,9 @@ async function deliver(entry: Journal, initial: any, opts: any) {
       : {}),
   })
 }
-async function submit(entry: Journal, opts: any) {
+async function submit(entry: Journal, opts: any, refill = false, resume = '') {
   number(opts.timeout, '--timeout', 120)
-  reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend))
+  if (!reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill)) return null
   save(entry) // Persist the exact body BEFORE the paid request, including an uncertain response.
   const r = await apiCall({
     version: 2,
@@ -413,7 +447,7 @@ async function submit(entry: Journal, opts: any) {
     if (r.networkError || r.status >= 500 || r.status === 408 || r.status === 429)
       fail(
         EXIT.NETWORK,
-        `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with the same command and --idempotency-key ${entry.key}; never start a replacement search.`,
+        `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resume || 'the same command and --idempotency-key ' + entry.key}; never start a replacement search.`,
       )
     if (r.status === 404)
       fail(
@@ -430,7 +464,107 @@ async function submit(entry: Journal, opts: any) {
     )
   entry.taskId = task.taskId
   save(entry)
-  await deliver(entry, task, opts)
+  return task
+}
+
+// A saved parent and a deterministic child key make an interrupted fill resumable.
+// The server removes earlier round results before ranking; this set also protects
+// against overlap between stored pages or retries within the current delivery.
+async function fillSearch(root: Journal, first: any, opts: any, deadline: number) {
+  const { target, maxBatches } = root.fill!
+  const data: any[] = []
+  const seen = new Set<string>()
+  const tasks: Array<{
+    taskId: string
+    batches: number
+    received: number
+    quote: unknown
+    settlement: unknown
+  }> = []
+  let entry = root
+  let task = first
+  let batches = 0
+  let duplicateRows = 0
+  let stopReason = 'target'
+  const resume = root.path === path
+    ? `search-v2 --idempotency-key ${root.key}`
+    : `search-next --task-id ${decodeURIComponent(root.path.split('/').at(-2)!)} --idempotency-key ${root.key}`
+
+  for (;;) {
+    task = await poll(entry, task, opts, deadline, true)
+    const count = Number(task.quote?.batchCount)
+    if (!Number.isSafeInteger(count) || count < 1 || batches + count > maxBatches)
+      fail(EXIT.NETWORK, 'Invalid task batch count. Resume the saved request before continuing.')
+    batches += count
+    const summary = { taskId: task.taskId, batches: count, received: 0, quote: task.quote, settlement: task.settlement }
+    tasks.push(summary)
+    if (task.status !== 'COMPLETED') {
+      stopReason = task.status === 'FAILED' ? 'failed' : 'pending'
+      break
+    }
+    let page = task
+    let offset = 0
+    for (;;) {
+      if (page.taskId !== task.taskId || !page.resultsReady || !Array.isArray(page.data) ||
+          (root.searchRoundId && page.searchRoundId !== root.searchRoundId))
+        fail(EXIT.NETWORK, 'The completed result page did not match this task and round. Resume the original request.')
+      for (const row of page.data) {
+        if (typeof row?.kolId !== 'string' || !row.kolId.trim())
+          fail(EXIT.NETWORK, 'A creator has no stable ID. No further batch was requested.')
+        if (seen.has(row.kolId)) { duplicateRows++; continue }
+        seen.add(row.kolId)
+        data.push(row)
+        summary.received++
+        if (data.length === target) break
+      }
+      if (data.length === target || page.nextOffset == null) break
+      if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset ||
+          page.nextOffset !== offset + page.data.length)
+        fail(EXIT.NETWORK, 'Invalid stored page offset. No further batch was requested.')
+      offset = page.nextOffset
+      page = await readSearchTask(task.taskId, { projectId: root.projectId, offset, limit: 100 })
+    }
+    if (data.length === target) break
+    if (!summary.received) { stopReason = 'no_new_results'; break }
+    if (batches >= maxBatches) { stopReason = 'batch_limit'; break }
+    if (Date.now() >= deadline) { stopReason = 'deadline'; break }
+
+    // Only the latest completed child can be continued. Never branch or
+    // re-submit a paid request just because its response was lost.
+    const childKey = 'fill-' + createHash('sha256').update(JSON.stringify([root.key, task.taskId])).digest('hex')
+    const childPath = `${path}/${encodeURIComponent(task.taskId)}/next`
+    const unit = quotedQuota(task.quote) / count
+    if (!Number.isSafeInteger(unit) || unit <= 0 || unit !== root.quotedQuota / tasks[0].batches)
+      fail(EXIT.NETWORK, 'The per-batch quote changed. No further batch was requested.')
+    entry = load(childKey) ?? {
+      key: childKey,
+      identity: searchRequestIdentity(childKey),
+      path: childPath,
+      projectId: root.projectId,
+      searchRoundId: root.searchRoundId,
+      body: { idempotencyKey: childKey, projectId: root.projectId, batchCount: 1 },
+      quotedQuota: unit,
+    }
+    if (entry.path !== childPath || entry.searchRoundId !== root.searchRoundId ||
+        entry.projectId !== root.projectId || entry.quotedQuota !== unit || entry.body.batchCount !== 1)
+      fail(EXIT.PARAMS, 'Saved continuation belongs to another search. No new batch was requested.')
+    const next = entry.taskId
+      ? await readSearchTask(entry.taskId, { projectId: entry.projectId })
+      : await submit(entry, opts, true, resume)
+    if (!next) { stopReason = 'budget'; break }
+    task = next
+  }
+  // Keep the last task ID for a future continuation. Per-task counts and
+  // settlement remain separate from the merged unique delivery.
+  emit({
+    taskId: task.taskId, searchRoundId: root.searchRoundId, idempotencyKey: root.key,
+    status: task.status, searchMode: task.searchMode, effectiveParameters: task.effectiveParameters,
+    pipelineVersion: task.pipelineVersion, error: task.error,
+    resultsReady: data.length > 0 || task.status === 'COMPLETED',
+    total: data.length, data, nextOffset: null,
+    fill: { target, shortfall: target - data.length, stopReason, batches, maxBatches, duplicateRows, tasks },
+    ...(['deadline', 'pending', 'budget'].includes(stopReason) ? { resume } : {}),
+  })
 }
 
 export const SEARCH_COMMANDS: CommandDef[] = [
@@ -447,34 +581,39 @@ export const SEARCH_COMMANDS: CommandDef[] = [
     name: 'search-v2',
     summary: 'Create a fast, standard, beta, tag or keyword task (default fast)',
     billing: 'server quote per batch; zero delivered results refunded after settlement',
-    options: [...inputOptions, ...paidOptions],
+    options: [...inputOptions, ...fillOptions, ...paidOptions],
     async run(opts) {
       const idempotencyKey = key(opts)
       let entry = load(idempotencyKey)
       const suppliedSearchInput = Object.keys(opts).some(
-        (option) => !['idempotencyKey', 'confirmSpend', 'wait', 'timeout'].includes(option),
+        (option) => !['idempotencyKey', 'confirmSpend', 'wait', 'timeout', 'target', 'maxBatches', 'roundId'].includes(option),
       )
       if (
         entry &&
-        suppliedSearchInput &&
-        !isDeepStrictEqual(searchInput(opts), entry.input)
+        ((roundId(opts) !== undefined && roundId(opts) !== entry.searchRoundId) ||
+          (suppliedSearchInput && !isDeepStrictEqual(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input)) ||
+          (opts.target !== undefined && Number(opts.target) !== entry.fill?.target) ||
+          (opts.maxBatches !== undefined && Number(opts.maxBatches) !== entry.fill?.maxBatches))
       )
         fail(EXIT.PARAMS, 'This idempotency key belongs to different search parameters')
       if (!entry) {
-        const input = searchInput(opts)
+        const input = searchInput({ ...opts, roundId: roundId(opts) ?? randomUUID() })
+        const fill = fillPlan(opts, input.batchCount)
         const parsed = await prepareSearch(input)
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
+          searchRoundId: input.searchRoundId,
+          fill,
           body: { ...parsed.parameters, idempotencyKey },
           quotedQuota: quotedQuota(parsed.quote),
         }
       }
       if (entry.path !== path) fail(EXIT.PARAMS, 'This idempotency key belongs to a continuation')
       if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId), opts)
-      await submit(entry, opts)
+      await deliver(entry, await submit(entry, opts), opts)
     },
   },
   {
@@ -545,6 +684,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         description: 'completed source task (required; mode/filters are inherited)',
       },
       projectOption,
+      ...fillOptions,
       { flags: '--batches <n>', description: 'optional batch count; defaults to the source task count' },
       ...paidOptions,
     ],
@@ -563,7 +703,9 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         entry &&
         (entry.path !== target ||
           (opts.projectId !== undefined && opts.projectId !== entry.projectId) ||
-          (batchCount !== undefined && batchCount !== entry.body.batchCount))
+          (batchCount !== undefined && batchCount !== entry.body.batchCount) ||
+          (opts.target !== undefined && Number(opts.target) !== entry.fill?.target) ||
+          (opts.maxBatches !== undefined && Number(opts.maxBatches) !== entry.fill?.maxBatches))
       )
         fail(EXIT.PARAMS, 'This idempotency key belongs to a different continuation')
       if (!entry) {
@@ -583,6 +725,8 @@ export const SEARCH_COMMANDS: CommandDef[] = [
           key: idempotencyKey,
           path: target,
           projectId: opts.projectId,
+          searchRoundId: source.searchRoundId,
+          fill: fillPlan(opts, batchCount ?? source.quote.batchCount),
           body: { idempotencyKey, projectId: opts.projectId, batchCount },
           quotedQuota: nextQuota,
         }
@@ -591,7 +735,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         const existing = await readSearchTask(entry.taskId, { projectId: entry.projectId })
         return deliver(entry, existing, opts)
       }
-      await submit(entry, opts)
+      await deliver(entry, await submit(entry, opts), opts)
     },
   },
 ]

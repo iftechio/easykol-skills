@@ -297,17 +297,23 @@ function recordSearchSessionSpend(actualCost) {
     return true;
   });
 }
-function reserveSearchTaskBudget(identity, quota, confirmSpend) {
+function reserveSearchTaskBudget(identity, quota, confirmSpend, allowPartial = false) {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, "Invalid search quote in the saved request");
+  let reserved = true;
   updateSearchSession((state) => {
     const previous = state.reservations?.[identity];
     if (previous !== void 0 && previous >= quota) return false;
     const increase = quota - (previous ?? 0);
+    if (allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+      reserved = false;
+      return false;
+    }
     assertSearchSessionBudget(increase, confirmSpend, state);
     state.reservations = { ...state.reservations, [identity]: quota };
     state.spent += increase;
     return true;
   });
+  return reserved;
 }
 function reconcileSearchTaskBudget(identity, quota) {
   updateSearchSession((state) => {
@@ -344,7 +350,14 @@ var searchRequestIdentity = (key2) => (0, import_node_crypto2.createHash)("sha25
 var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs2.mkdirSync)(journalDir, { recursive: true, mode: 448 });
-  (0, import_node_fs2.writeFileSync)(file(entry.identity), JSON.stringify(entry), { mode: 384 });
+  const target = file(entry.identity);
+  const temp = target + "." + (0, import_node_crypto2.randomUUID)() + ".tmp";
+  try {
+    (0, import_node_fs2.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
+    (0, import_node_fs2.renameSync)(temp, target);
+  } finally {
+    (0, import_node_fs2.rmSync)(temp, { force: true });
+  }
 }
 function load(key2) {
   const target = file(searchRequestIdentity(key2));
@@ -368,6 +381,12 @@ function quotedQuota(quote2) {
   if (quote2?.unit !== "taskPoints" || !Number.isSafeInteger(quota) || quota <= 0)
     fail(EXIT.NETWORK, "Invalid V2 quote; no paid search was submitted");
   return quota;
+}
+function roundId(opts) {
+  const id2 = opts.roundId ?? process.env.EASYKOL_SEARCH_ROUND_ID;
+  if (id2 !== void 0 && !/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(id2))
+    fail(EXIT.PARAMS, "--round-id must be 8\u2013128 characters, starting with a letter or digit");
+  return id2;
 }
 function searchInput(opts) {
   if ((opts.audience || opts.idealInfluencer) && !opts.product)
@@ -418,6 +437,7 @@ function searchInput(opts) {
   return JSON.parse(
     JSON.stringify({
       searchMode,
+      searchRoundId: roundId(opts),
       searchDataMode: opts.searchDataMode,
       platform,
       sentence: direct ? opts.sentence : required(opts.sentence, "--sentence"),
@@ -466,6 +486,7 @@ function searchInput(opts) {
   );
 }
 var inputOptions = [
+  { flags: "--round-id <id>", description: "reuse the first searchRoundId across all queries for this brief; omit for a new brief" },
   {
     flags: "--mode <mode>",
     description: "fast (default) | standard | beta | tag | keyword"
@@ -571,6 +592,18 @@ var paidOptions = [
   },
   ...waitOptions
 ];
+var fillOptions = [
+  { flags: "--target <n>", description: "return this many new unique accounts, reading all free pages before continuing" },
+  { flags: "--max-batches <n>", description: "authorized total batches including the first request; default to the initial batch count" }
+];
+function fillPlan(opts, initial) {
+  if (opts.target === void 0 && opts.maxBatches === void 0) return;
+  const target = number(opts.target, "--target");
+  const maxBatches = number(opts.maxBatches, "--max-batches", initial);
+  if (!target || !Number.isSafeInteger(target) || !Number.isSafeInteger(maxBatches) || maxBatches < initial)
+    fail(EXIT.PARAMS, "Use a positive integer --target and an integer --max-batches covering the initial batches");
+  return { target, maxBatches };
+}
 var projectOption = {
   flags: "--project-id <id>",
   description: "own project ID required for tasks created in the web app"
@@ -630,11 +663,9 @@ async function prepareSearch(input) {
     fail(EXIT.PARAMS, `The search API did not preserve these inputs: ${changed.join(", ")}. No paid search was submitted.`);
   return parsed;
 }
-async function deliver(entry, initial, opts) {
+async function poll(entry, initial, opts, deadline, requireFinal) {
   let task = initial;
-  const timeout = number(opts.timeout, "--timeout", 120);
-  const deadline = Date.now() + timeout * 1e3;
-  while (opts.wait !== false && !task.resultsReady && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
+  while (opts.wait !== false && (requireFinal || !task.resultsReady) && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
     await new Promise(
       (resolve2) => setTimeout(resolve2, Math.min(3e3, Math.max(0, deadline - Date.now())))
     );
@@ -650,7 +681,15 @@ async function deliver(entry, initial, opts) {
       );
     task = r.json?.data ?? r.json;
   }
+  if (!task || task.taskId !== entry.taskId || entry.searchRoundId && task.searchRoundId !== entry.searchRoundId)
+    fail(EXIT.NETWORK, "The API did not confirm the saved search round. Resume the original request before new work.");
   reconcile(entry, task);
+  return task;
+}
+async function deliver(entry, initial, opts) {
+  const deadline = Date.now() + number(opts.timeout, "--timeout", 120) * 1e3;
+  if (entry.fill && opts.wait !== false) return fillSearch(entry, initial, opts, deadline);
+  const task = await poll(entry, initial, opts, deadline, false);
   emit({
     ...task,
     idempotencyKey: entry.key,
@@ -660,9 +699,9 @@ async function deliver(entry, initial, opts) {
     } : {}
   });
 }
-async function submit(entry, opts) {
+async function submit(entry, opts, refill = false, resume = "") {
   number(opts.timeout, "--timeout", 120);
-  reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend));
+  if (!reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill)) return null;
   save(entry);
   const r = await apiCall({
     version: 2,
@@ -676,7 +715,7 @@ async function submit(entry, opts) {
     if (r.networkError || r.status >= 500 || r.status === 408 || r.status === 429)
       fail(
         EXIT.NETWORK,
-        `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with the same command and --idempotency-key ${entry.key}; never start a replacement search.`
+        `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resume || "the same command and --idempotency-key " + entry.key}; never start a replacement search.`
       );
     if (r.status === 404)
       fail(
@@ -693,7 +732,106 @@ async function submit(entry, opts) {
     );
   entry.taskId = task.taskId;
   save(entry);
-  await deliver(entry, task, opts);
+  return task;
+}
+async function fillSearch(root, first, opts, deadline) {
+  const { target, maxBatches } = root.fill;
+  const data = [];
+  const seen = /* @__PURE__ */ new Set();
+  const tasks = [];
+  let entry = root;
+  let task = first;
+  let batches = 0;
+  let duplicateRows = 0;
+  let stopReason = "target";
+  const resume = root.path === path ? `search-v2 --idempotency-key ${root.key}` : `search-next --task-id ${decodeURIComponent(root.path.split("/").at(-2))} --idempotency-key ${root.key}`;
+  for (; ; ) {
+    task = await poll(entry, task, opts, deadline, true);
+    const count = Number(task.quote?.batchCount);
+    if (!Number.isSafeInteger(count) || count < 1 || batches + count > maxBatches)
+      fail(EXIT.NETWORK, "Invalid task batch count. Resume the saved request before continuing.");
+    batches += count;
+    const summary = { taskId: task.taskId, batches: count, received: 0, quote: task.quote, settlement: task.settlement };
+    tasks.push(summary);
+    if (task.status !== "COMPLETED") {
+      stopReason = task.status === "FAILED" ? "failed" : "pending";
+      break;
+    }
+    let page2 = task;
+    let offset = 0;
+    for (; ; ) {
+      if (page2.taskId !== task.taskId || !page2.resultsReady || !Array.isArray(page2.data) || root.searchRoundId && page2.searchRoundId !== root.searchRoundId)
+        fail(EXIT.NETWORK, "The completed result page did not match this task and round. Resume the original request.");
+      for (const row of page2.data) {
+        if (typeof row?.kolId !== "string" || !row.kolId.trim())
+          fail(EXIT.NETWORK, "A creator has no stable ID. No further batch was requested.");
+        if (seen.has(row.kolId)) {
+          duplicateRows++;
+          continue;
+        }
+        seen.add(row.kolId);
+        data.push(row);
+        summary.received++;
+        if (data.length === target) break;
+      }
+      if (data.length === target || page2.nextOffset == null) break;
+      if (!Number.isSafeInteger(page2.nextOffset) || page2.nextOffset <= offset || page2.nextOffset !== offset + page2.data.length)
+        fail(EXIT.NETWORK, "Invalid stored page offset. No further batch was requested.");
+      offset = page2.nextOffset;
+      page2 = await readSearchTask(task.taskId, { projectId: root.projectId, offset, limit: 100 });
+    }
+    if (data.length === target) break;
+    if (!summary.received) {
+      stopReason = "no_new_results";
+      break;
+    }
+    if (batches >= maxBatches) {
+      stopReason = "batch_limit";
+      break;
+    }
+    if (Date.now() >= deadline) {
+      stopReason = "deadline";
+      break;
+    }
+    const childKey = "fill-" + (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([root.key, task.taskId])).digest("hex");
+    const childPath = `${path}/${encodeURIComponent(task.taskId)}/next`;
+    const unit = quotedQuota(task.quote) / count;
+    if (!Number.isSafeInteger(unit) || unit <= 0 || unit !== root.quotedQuota / tasks[0].batches)
+      fail(EXIT.NETWORK, "The per-batch quote changed. No further batch was requested.");
+    entry = load(childKey) ?? {
+      key: childKey,
+      identity: searchRequestIdentity(childKey),
+      path: childPath,
+      projectId: root.projectId,
+      searchRoundId: root.searchRoundId,
+      body: { idempotencyKey: childKey, projectId: root.projectId, batchCount: 1 },
+      quotedQuota: unit
+    };
+    if (entry.path !== childPath || entry.searchRoundId !== root.searchRoundId || entry.projectId !== root.projectId || entry.quotedQuota !== unit || entry.body.batchCount !== 1)
+      fail(EXIT.PARAMS, "Saved continuation belongs to another search. No new batch was requested.");
+    const next = entry.taskId ? await readSearchTask(entry.taskId, { projectId: entry.projectId }) : await submit(entry, opts, true, resume);
+    if (!next) {
+      stopReason = "budget";
+      break;
+    }
+    task = next;
+  }
+  emit({
+    taskId: task.taskId,
+    searchRoundId: root.searchRoundId,
+    idempotencyKey: root.key,
+    status: task.status,
+    searchMode: task.searchMode,
+    effectiveParameters: task.effectiveParameters,
+    pipelineVersion: task.pipelineVersion,
+    error: task.error,
+    resultsReady: data.length > 0 || task.status === "COMPLETED",
+    total: data.length,
+    data,
+    nextOffset: null,
+    fill: { target, shortfall: target - data.length, stopReason, batches, maxBatches, duplicateRows, tasks },
+    ...["deadline", "pending", "budget"].includes(stopReason) ? { resume } : {}
+  });
 }
 var SEARCH_COMMANDS = [
   {
@@ -709,30 +847,33 @@ var SEARCH_COMMANDS = [
     name: "search-v2",
     summary: "Create a fast, standard, beta, tag or keyword task (default fast)",
     billing: "server quote per batch; zero delivered results refunded after settlement",
-    options: [...inputOptions, ...paidOptions],
+    options: [...inputOptions, ...fillOptions, ...paidOptions],
     async run(opts) {
       const idempotencyKey = key(opts);
       let entry = load(idempotencyKey);
       const suppliedSearchInput = Object.keys(opts).some(
-        (option) => !["idempotencyKey", "confirmSpend", "wait", "timeout"].includes(option)
+        (option) => !["idempotencyKey", "confirmSpend", "wait", "timeout", "target", "maxBatches", "roundId"].includes(option)
       );
-      if (entry && suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput(opts), entry.input))
+      if (entry && (roundId(opts) !== void 0 && roundId(opts) !== entry.searchRoundId || suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input) || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to different search parameters");
       if (!entry) {
-        const input = searchInput(opts);
+        const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto2.randomUUID)() });
+        const fill = fillPlan(opts, input.batchCount);
         const parsed = await prepareSearch(input);
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
+          searchRoundId: input.searchRoundId,
+          fill,
           body: { ...parsed.parameters, idempotencyKey },
           quotedQuota: quotedQuota(parsed.quote)
         };
       }
       if (entry.path !== path) fail(EXIT.PARAMS, "This idempotency key belongs to a continuation");
       if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId), opts);
-      await submit(entry, opts);
+      await deliver(entry, await submit(entry, opts), opts);
     }
   },
   {
@@ -803,6 +944,7 @@ var SEARCH_COMMANDS = [
         description: "completed source task (required; mode/filters are inherited)"
       },
       projectOption,
+      ...fillOptions,
       { flags: "--batches <n>", description: "optional batch count; defaults to the source task count" },
       ...paidOptions
     ],
@@ -814,7 +956,7 @@ var SEARCH_COMMANDS = [
       const batchCount = number(opts.batches, "--batches");
       if (batchCount !== void 0 && (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > 20))
         fail(EXIT.PARAMS, "--batches must be an integer from 1 to 20");
-      if (entry && (entry.path !== target || opts.projectId !== void 0 && opts.projectId !== entry.projectId || batchCount !== void 0 && batchCount !== entry.body.batchCount))
+      if (entry && (entry.path !== target || opts.projectId !== void 0 && opts.projectId !== entry.projectId || batchCount !== void 0 && batchCount !== entry.body.batchCount || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to a different continuation");
       if (!entry) {
         const source = await readSearchTask(taskId2, { projectId: opts.projectId });
@@ -831,6 +973,8 @@ var SEARCH_COMMANDS = [
           key: idempotencyKey,
           path: target,
           projectId: opts.projectId,
+          searchRoundId: source.searchRoundId,
+          fill: fillPlan(opts, batchCount ?? source.quote.batchCount),
           body: { idempotencyKey, projectId: opts.projectId, batchCount },
           quotedQuota: nextQuota
         };
@@ -839,7 +983,7 @@ var SEARCH_COMMANDS = [
         const existing = await readSearchTask(entry.taskId, { projectId: entry.projectId });
         return deliver(entry, existing, opts);
       }
-      await submit(entry, opts);
+      await deliver(entry, await submit(entry, opts), opts);
     }
   }
 ];

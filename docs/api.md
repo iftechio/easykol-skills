@@ -29,6 +29,14 @@ Use `POST /external/v2/intelligent-search/parse` to prepare a request and receiv
 its quote for free. Submit the prepared `parameters` plus an `idempotencyKey`
 to `POST /external/v2/intelligent-search`. Save the returned task ID and key.
 
+- Pass the same optional `searchRoundId` to preparation and submission across queries
+  for one brief. Use a unique 8–128 character ID beginning with a letter or digit.
+  Letters, numbers, dots, underscores and hyphens are allowed. Each new query needs
+  its own idempotency key. The API excludes visible results of earlier completed
+  tasks for the same user and round, including when filters or modes change.
+  `/next` inherits the round. Wait for completion before another submission.
+  If another task is still running, the API responds with 409 and its ID.
+  Requests without a round retain the original per-search scope.
 - `searchMode` accepts `fast`, `standard`, `beta`, `tag` or `keyword` on a
   compatible deployment. The platform is required. Fast, standard and beta
   require `sentence`. Tag requires `canonicalTags` and keyword requires `keywords`.

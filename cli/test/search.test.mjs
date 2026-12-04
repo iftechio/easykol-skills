@@ -12,6 +12,7 @@ async function harness(t, options = {}) {
     tasks = new Map(),
     byKey = new Map()
   const workbook = Buffer.from('504b0304', 'hex')
+  let loseChild = options.loseChild
   let charges = 0,
     uncertain = options.uncertain,
     partial = options.partial
@@ -80,6 +81,7 @@ async function harness(t, options = {}) {
         task = {
           taskId: `task-${charges}`,
           searchMode: parent?.searchMode ?? body.searchMode,
+          searchRoundId: parent?.searchRoundId ?? body.searchRoundId,
           effectiveParameters: parent?.effectiveParameters ?? body,
           status: options.processing ? 'PROCESSING' : 'COMPLETED',
           resultsReady: !options.processing,
@@ -92,8 +94,17 @@ async function harness(t, options = {}) {
           },
           settlement: { pending: false, net: options.net ?? 1 },
         }
+        if (options.pages) {
+          const ids = options.pages[charges - 1] ?? []
+          task.data = ids.slice(0, 2).map(kolId => ({ kolId }))
+          task.nextOffset = ids.length > 2 ? 2 : null
+        }
         tasks.set(task.taskId, task)
         byKey.set(body.idempotencyKey, task)
+      }
+      if (loseChild && url.pathname.endsWith('/next')) {
+        loseChild = false
+        return res.destroy()
       }
       if (uncertain) {
         uncertain = false
@@ -110,6 +121,11 @@ async function harness(t, options = {}) {
       return send(task)
     }
     const task = tasks.get(url.pathname.split('/').at(-1))
+    if (options.pages && url.searchParams.get('offset')) {
+      const offset = Number(url.searchParams.get('offset'))
+      const ids = options.pages[Number(task.taskId.split('-')[1]) - 1]
+      return send({ ...task, data: ids.slice(offset).map(kolId => ({ kolId })), nextOffset: null })
+    }
     const applicable = [
       'attitude', 'includeSimilarFavorites', 'hasEmail', 'updatedWithin60Days', 'hasTkShop', 'isAmzPartner',
     ]
@@ -569,4 +585,105 @@ test('finalized refund reconciles the reservation and a changed request cannot r
   const response = await h.run([...search, '--mode', 'standard'])
   assert.equal(response.code, 6)
   assert.equal(h.charges(), 1)
+})
+
+const fill = search.filter(arg => arg !== '--no-wait').concat(['--target', '4', '--max-batches', '3'])
+
+test('a brief carries the same round across changed modes and fresh idempotency keys', async t => {
+  const h = await harness(t)
+  const initial = await h.run(search)
+  const round = initial.json.data.searchRoundId
+  assert.match(round, /^[0-9a-f-]{36}$/)
+  const changed = await h.run(['search-v2', '--mode', 'keyword', '--keywords', 'console',
+    '--platform', 'TIKTOK', '--round-id', round])
+  assert.equal(changed.json.data.searchRoundId, round)
+  assert.notEqual(changed.json.data.idempotencyKey, initial.json.data.idempotencyKey)
+  assert.ok(h.requests.slice(0, 4).every(req => req.body.searchRoundId === round))
+  const newBrief = await h.run(['search-v2', '--platform', 'TIKTOK', '--sentence', 'gaming'])
+  assert.notEqual(newBrief.json.data.searchRoundId, round)
+  const bad = await h.run([...search, '--round-id', 'another-round'])
+  assert.equal(bad.code, 6)
+  assert.equal(h.charges(), 3)
+})
+test('an older server dropping round scope is stopped before a paid request', async t => {
+  const h = await harness(t, { dropFilter: 'searchRoundId' })
+  const result = await h.run(search)
+  assert.equal(result.code, 6)
+  assert.match(result.json.error.message, /searchRoundId/)
+  assert.equal(h.charges(), 0)
+})
+test('fill consumes free pages, skips overlap and stops on the exact target, including on replay', async t => {
+  const h = await harness(t, { pages: [['a', 'b', 'b', 'c'], ['c', 'd', 'e']] })
+  const first = await h.run(fill)
+  assert.equal(first.code, 0, JSON.stringify(first.json))
+  const result = first.json.data
+  assert.deepEqual(result.data.map(x => x.kolId), ['a', 'b', 'c', 'd'])
+  assert.equal(result.fill.shortfall, 0)
+  assert.equal(result.fill.duplicateRows, 2)
+  assert.equal(result.fill.stopReason, 'target')
+  assert.equal(result.taskId, 'task-2')
+  assert.equal(h.requests[2].query.offset, '2')
+  assert.ok(h.requests[3].path.endsWith('/task-1/next'))
+  assert.equal(h.requests[3].body.batchCount, 1)
+  assert.equal(h.spent(), 20)
+  const replay = await h.run(['search-v2', '--idempotency-key', 'request-001'])
+  assert.deepEqual(replay.json.data, result)
+  assert.equal(h.charges(), 2)
+})
+test('fill recovers a lost continuation without a second charge or a new round', async t => {
+  const h = await harness(t, { pages: [['a', 'b'], ['c', 'd']], loseChild: true })
+  const first = await h.run(fill)
+  assert.equal(first.code, 5)
+  assert.match(first.json.error.message, /search-v2 --idempotency-key request-001/)
+  const replay = await h.run(['search-v2', '--idempotency-key', 'request-001'])
+  assert.equal(replay.json.data.total, 4)
+  assert.equal(h.charges(), 2)
+  assert.equal(h.spent(), 20)
+  assert.equal(new Set(h.requests.filter(req => req.path.endsWith('/next')).map(req => req.body.idempotencyKey)).size, 1)
+})
+test('fill reports a gap on no progress, authorized batch cap, local budget or pending work', async t => {
+  for (const [extra, opts, reason, calls] of [
+    [[], { pages: [['a'], ['a']] }, 'no_new_results', 2],
+    [['--max-batches', '1'], { pages: [['a']] }, 'batch_limit', 1],
+    [[], { pages: [['a']], quote: 3, net: 3 }, 'budget', 1],
+    [['--timeout', '0'], { processing: true }, 'pending', 1],
+  ]) {
+    const h = await harness(t, opts)
+    const reply = await h.run([...fill, ...extra])
+    assert.equal(reply.code, 0, JSON.stringify(reply.json))
+    assert.equal(reply.json.data.fill.stopReason, reason)
+    assert.equal(reply.json.data.fill.shortfall, reason === 'pending' ? 4 : 3)
+    assert.equal(h.charges(), calls)
+  }
+})
+test('invalid round and fill bounds do not submit a search', async t => {
+  const h = await harness(t)
+  for (const args of [['--round-id', 'abc'], ['--target', '0'], ['--target', '2.5'],
+    ['--max-batches', '3'], ['--batches', '2', '--target', '40', '--max-batches', '1']])
+    assert.equal((await h.run([...search, ...args])).code, 6)
+  assert.equal(h.requests.length, 0)
+})
+test('a continuation inherits the round and fills from the latest child with the original filters', async t => {
+  const h = await harness(t, { pages: [['a'], ['b', 'c'], ['c', 'd']] })
+  const first = await h.run(search)
+  const next = await h.run(['search-next', '--task-id', first.json.data.taskId, '--target', '3',
+    '--max-batches', '2', '--idempotency-key', 'continue-round-001'])
+  assert.equal(next.code, 0, JSON.stringify(next.json))
+  assert.equal(next.json.data.searchRoundId, first.json.data.searchRoundId)
+  assert.deepEqual(next.json.data.data.map(x => x.kolId), ['b', 'c', 'd'])
+  assert.deepEqual(next.json.data.effectiveParameters.regions, ['US'])
+  assert.equal(next.json.data.fill.shortfall, 0)
+  assert.equal(h.requests.at(-1).path, '/external/v2/intelligent-search/task-2/next')
+  assert.equal(h.charges(), 3)
+})
+test('a stored page suffices without any extra batch; targeted submission can resume after no-wait', async t => {
+  const h = await harness(t, { pages: [['a', 'b', 'c', 'd', 'e']] })
+  const submitted = await h.run([...fill, '--no-wait'])
+  assert.equal(submitted.code, 0)
+  assert.equal(h.requests.length, 2)
+  const recovered = await h.run(['search-v2', '--idempotency-key', 'request-001'])
+  assert.equal(recovered.json.data.fill.stopReason, 'target')
+  assert.equal(recovered.json.data.total, 4)
+  assert.equal(h.charges(), 1)
+  assert.equal((await h.run(['search-v2', '--idempotency-key', 'request-001', '--target', '8'])).code, 6)
 })

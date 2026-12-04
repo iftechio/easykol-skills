@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -75,9 +76,18 @@ export function emit(data: unknown, extra?: { quota?: unknown; action?: Action }
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
 }
 
+// Nested calls (including ordinary HTTP and pagination helpers) must return
+// the recovery command for the entire operation, not an intermediate step.
+export const operationResume = new AsyncLocalStorage<string>()
+
 /** Standard error output + exit. */
 export function fail(code: number, message: string, action?: Action): never {
-  const out: Record<string, unknown> = { status: 'error', error: { code, message } }
+  const resume = operationResume.getStore()
+  const out: Record<string, unknown> = {
+    status: 'error',
+    error: { code, message: resume ? `${message} Recover with ${resume}.` : message },
+    ...(resume && { resume }),
+  }
   if (action) out.action = action
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
   process.exit(code)

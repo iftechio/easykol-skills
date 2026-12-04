@@ -14,6 +14,7 @@ var import_node_path2 = require("path");
 var import_node_util = require("util");
 
 // src/core.ts
+var import_node_async_hooks = require("async_hooks");
 var import_node_fs = require("fs");
 var import_node_crypto = require("crypto");
 var import_node_os = require("os");
@@ -59,8 +60,14 @@ function emit(data, extra) {
   if (extra?.action) out.action = extra.action;
   process.stdout.write(JSON.stringify(out, null, 2) + "\n");
 }
+var operationResume = new import_node_async_hooks.AsyncLocalStorage();
 function fail(code, message, action) {
-  const out = { status: "error", error: { code, message } };
+  const resume = operationResume.getStore();
+  const out = {
+    status: "error",
+    error: { code, message: resume ? `${message} Recover with ${resume}.` : message },
+    ...resume && { resume }
+  };
   if (action) out.action = action;
   process.stdout.write(JSON.stringify(out, null, 2) + "\n");
   process.exit(code);
@@ -677,18 +684,26 @@ async function poll(entry, initial, opts, deadline, requireFinal) {
     if (!r.ok)
       fail(
         EXIT.NETWORK,
-        `Polling interrupted; taskId=${task.taskId}, idempotencyKey=${entry.key}${entry.projectId ? `, projectId=${entry.projectId}` : ""}. Read the existing task to resume.`
+        requireFinal ? `Polling interrupted for task ${task.taskId}.` : `Polling interrupted; taskId=${task.taskId}, idempotencyKey=${entry.key}${entry.projectId ? `, projectId=${entry.projectId}` : ""}. Read the existing task to resume.`
       );
     task = r.json?.data ?? r.json;
+    if (!task || task.taskId !== entry.taskId || typeof task.status !== "string")
+      fail(EXIT.NETWORK, "Invalid polling response. Never start a replacement search.");
   }
   if (!task || task.taskId !== entry.taskId || entry.searchRoundId && task.searchRoundId !== entry.searchRoundId)
     fail(EXIT.NETWORK, "The API did not confirm the saved search round. Resume the original request before new work.");
   reconcile(entry, task);
   return task;
 }
+function resumeCommand(root) {
+  return root.path === path ? `search-v2 --idempotency-key ${root.key}` : `search-next --task-id ${decodeURIComponent(root.path.split("/").at(-2))} --idempotency-key ${root.key}`;
+}
 async function deliver(entry, initial, opts) {
   const deadline = Date.now() + number(opts.timeout, "--timeout", 120) * 1e3;
-  if (entry.fill && opts.wait !== false) return fillSearch(entry, initial, opts, deadline);
+  if (entry.fill && opts.wait !== false) {
+    const resume = resumeCommand(entry);
+    return operationResume.run(resume, () => fillSearch(entry, initial, opts, deadline, resume));
+  }
   const task = await poll(entry, initial, opts, deadline, false);
   emit({
     ...task,
@@ -699,7 +714,7 @@ async function deliver(entry, initial, opts) {
     } : {}
   });
 }
-async function submit(entry, opts, refill = false, resume = "") {
+async function submit(entry, opts, refill = false) {
   number(opts.timeout, "--timeout", 120);
   if (!reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill)) return null;
   save(entry);
@@ -715,7 +730,7 @@ async function submit(entry, opts, refill = false, resume = "") {
     if (r.networkError || r.status >= 500 || r.status === 408 || r.status === 429)
       fail(
         EXIT.NETWORK,
-        `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resume || "the same command and --idempotency-key " + entry.key}; never start a replacement search.`
+        refill ? "Continuation outcome uncertain. Never start a replacement search." : `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resumeCommand(entry)}; never start a replacement search.`
       );
     if (r.status === 404)
       fail(
@@ -728,13 +743,13 @@ async function submit(entry, opts, refill = false, resume = "") {
   if (!task?.taskId || typeof task.status !== "string")
     fail(
       EXIT.NETWORK,
-      `Invalid submission response; outcome uncertain. Recover with --idempotency-key ${entry.key}; never create a replacement search.`
+      refill ? "Invalid continuation response. Never start a replacement search." : `Invalid submission response; outcome uncertain. Recover with ${resumeCommand(entry)}; never create a replacement search.`
     );
   entry.taskId = task.taskId;
   save(entry);
   return task;
 }
-async function fillSearch(root, first, opts, deadline) {
+async function fillSearch(root, first, opts, deadline, resume) {
   const { target, maxBatches } = root.fill;
   const data = [];
   const seen = /* @__PURE__ */ new Set();
@@ -744,7 +759,6 @@ async function fillSearch(root, first, opts, deadline) {
   let batches = 0;
   let duplicateRows = 0;
   let stopReason = "target";
-  const resume = root.path === path ? `search-v2 --idempotency-key ${root.key}` : `search-next --task-id ${decodeURIComponent(root.path.split("/").at(-2))} --idempotency-key ${root.key}`;
   for (; ; ) {
     task = await poll(entry, task, opts, deadline, true);
     const count = Number(task.quote?.batchCount);
@@ -809,7 +823,7 @@ async function fillSearch(root, first, opts, deadline) {
     };
     if (entry.path !== childPath || entry.searchRoundId !== root.searchRoundId || entry.projectId !== root.projectId || entry.quotedQuota !== unit || entry.body.batchCount !== 1)
       fail(EXIT.PARAMS, "Saved continuation belongs to another search. No new batch was requested.");
-    const next = entry.taskId ? await readSearchTask(entry.taskId, { projectId: entry.projectId }) : await submit(entry, opts, true, resume);
+    const next = entry.taskId ? await readSearchTask(entry.taskId, { projectId: entry.projectId }) : await submit(entry, opts, true);
     if (!next) {
       stopReason = "budget";
       break;

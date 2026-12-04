@@ -13,6 +13,7 @@ async function harness(t, options = {}) {
     byKey = new Map()
   const workbook = Buffer.from('504b0304', 'hex')
   let loseChild = options.loseChild
+  let childFailure = options.childFailure
   let charges = 0,
     uncertain = options.uncertain,
     partial = options.partial
@@ -102,6 +103,14 @@ async function harness(t, options = {}) {
         tasks.set(task.taskId, task)
         byKey.set(body.idempotencyKey, task)
       }
+      if (childFailure && body.idempotencyKey.startsWith('fill-')) {
+        if (childFailure === 'invalid') {
+          childFailure = null
+          return send({ status: 'PROCESSING' })
+        }
+        if (childFailure === 'poll')
+          return send({ ...task, status: 'PROCESSING', resultsReady: false, data: [] })
+      }
       if (loseChild && url.pathname.endsWith('/next')) {
         loseChild = false
         return res.destroy()
@@ -121,6 +130,11 @@ async function harness(t, options = {}) {
       return send(task)
     }
     const task = tasks.get(url.pathname.split('/').at(-1))
+    if (childFailure === 'poll' || (childFailure === 'page' && url.searchParams.has('offset'))) {
+      childFailure = null
+      res.statusCode = 503
+      return res.end('{"message":"read interrupted"}')
+    }
     if (options.pages && url.searchParams.get('offset')) {
       const offset = Number(url.searchParams.get('offset'))
       const ids = options.pages[Number(task.taskId.split('-')[1]) - 1]
@@ -640,6 +654,37 @@ test('fill recovers a lost continuation without a second charge or a new round',
   assert.equal(h.charges(), 2)
   assert.equal(h.spent(), 20)
   assert.equal(new Set(h.requests.filter(req => req.path.endsWith('/next')).map(req => req.body.idempotencyKey)).size, 1)
+})
+for (const childFailure of ['poll', 'invalid', 'page']) {
+  test(`a child ${childFailure} error returns the generated root command and replays the whole fill`, async t => {
+    const h = await harness(t, { pages: [['a'], ['b', 'c', 'd']], childFailure })
+    const first = await h.run(fill.filter(arg => !['--idempotency-key', 'request-001'].includes(arg)))
+    assert.equal(first.code, 5, JSON.stringify(first.json))
+    const rootKey = h.requests[1].body.idempotencyKey
+    assert.match(rootKey, /^[0-9a-f-]{36}$/)
+    assert.equal(first.json.resume, `search-v2 --idempotency-key ${rootKey}`)
+    assert.ok(first.json.error.message.includes(first.json.resume))
+    assert.doesNotMatch(first.json.error.message, /fill-[0-9a-f]{64}/)
+    const replay = await h.run(first.json.resume.split(' '))
+    assert.equal(replay.code, 0, JSON.stringify(replay.json))
+    assert.deepEqual(replay.json.data.data.map(row => row.kolId), ['a', 'b', 'c', 'd'])
+    assert.equal(replay.json.data.fill.shortfall, 0)
+    assert.equal(h.charges(), 2)
+    assert.equal(h.spent(), 20)
+  })
+}
+test('a failed automatic child of search-next resumes from the original source and request key', async t => {
+  const h = await harness(t, { pages: [['a'], ['b'], ['c']], childFailure: 'invalid' })
+  const initial = await h.run(search)
+  const id = initial.json.data.taskId
+  const next = await h.run(['search-next', '--task-id', id, '--target', '2', '--max-batches', '2'])
+  assert.equal(next.code, 5)
+  const key = h.requests.find(req => req.path.endsWith('/next')).body.idempotencyKey
+  assert.equal(next.json.resume, `search-next --task-id ${id} --idempotency-key ${key}`)
+  const replay = await h.run(next.json.resume.split(' '))
+  assert.deepEqual(replay.json.data.data.map(row => row.kolId), ['b', 'c'])
+  assert.equal(h.charges(), 3)
+  assert.equal(h.spent(), 30)
 })
 test('fill reports a gap on no progress, authorized batch cap, local budget or pending work', async t => {
   for (const [extra, opts, reason, calls] of [

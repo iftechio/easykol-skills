@@ -159,6 +159,31 @@ an owned website search on a compatible deployment.
 For existing search tasks preserve their mode and filters; read
 `{baseDir}/references/pro-pagination.md` before continuation.
 
+### One search round per brief
+
+Manage the round for the user. Start the first `search-v2` without a round ID.
+Save its `searchRoundId` alongside the brief, task IDs, user target and number
+already delivered. **Every later `search-v2` for that brief must pass
+`--round-id <saved searchRoundId>`**, including changed keywords, tags,
+languages, countries, platforms, modes, different angles and follow-up requests
+for more. Use a fresh submission key for a new query. `search-next` inherits the
+round. Run queries in order and wait for completion. On a round conflict, read
+the in-flight task and resume the pending query with its original key.
+Start a fresh round only for an independent brief or an explicit reset. Never
+reuse a time window, account-wide last round or a different customer's ID.
+
+When a headcount is requested, **use `--target` for the remaining new accounts**
+and set `--max-batches` to the total authorized batches for this call, including
+its initial batch. Start with one batch unless explicitly directed otherwise.
+The helper reads stored pages first and automatically continues one batch at a
+time. Subtract the distinct creators already delivered across all directions. For
+“another 20”, the target is 20. For “100 in total” after 65, the target is 35.
+Do not count a replay or a stored page twice. If a direction yields no new
+matches, move to another allowed direction within the same round and remaining
+budget. Keep every hard filter. Report the delivered count, gap and stop reason
+if the allowed scope is exhausted. Never fill a gap with prior accounts.
+See [round recovery and spending](references/search-modes.md#search-rounds).
+
 ### Search Workflow
 
 1. Preflight the user's hard requirements. Preserve platform, creator region and
@@ -178,7 +203,7 @@ For existing search tasks preserve their mode and filters; read
    and quote before the paid request. `parse-v2` is optional for showing / editing the
    plan, not a required user confirmation stage. The user's existing authorization
    applies to all necessary steps within their stated scope and budget.
-4. Keep the returned `taskId` and `idempotencyKey`. `search-v2` waits for readable
+4. Keep the returned `searchRoundId`, `taskId` and `idempotencyKey`. `search-v2` waits for readable
    results by default; `--no-wait` returns immediately. A timeout is not a failed
    search. Resume `task --task-id <id>` for free; if submission outcome is uncertain,
    recover `search-v2 --idempotency-key <original-key>` from the saved local journal.
@@ -241,8 +266,8 @@ at every stage. If the plan exceeds the user's approved scope/budget or the API 
 returns exit 8, explain the extra cost and obtain approval before `--confirm-spend`.
 Existing explicit approval persists across turns; never invent it.
 
-For distinct niches, use focused sentences with shared country/filter settings,
-merge and dedup the results. Every search has its own batch quote: reducing the
+For distinct niches in one brief, run focused searches serially with the same
+`--round-id`, preserve shared filters and count each account once. Every search has its own batch quote: reducing the
 number shown does **not** reduce its price. Keep the combined plan within the
 user's authorized budget. `estimatedTotal` is not a complete candidate pool.
 

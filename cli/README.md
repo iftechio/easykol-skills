@@ -49,6 +49,12 @@ easykol search-v2 \
 
 需要预览或调整准备结果时，可先运行 `easykol parse-v2`。执行后保存任务 ID，用 `task --task-id <id>` 免费读取。需要更多结果时，按[续批规则](../skills/easykol/references/pro-pagination.md)继续。
 
+### 同一需求换词和补人
+
+第一次 `search-v2` 自动返回 `searchRoundId`。同一需求换关键词、标签或模式时，给后续的 `search-v2` 传入 `--round-id` 和这个值。新需求单独开始。原条件续搜用 `search-next`，自动沿用原轮次。同一轮按顺序执行，等上一任务完成再提交下一次。
+
+`--target` 指这次还需要的新增账号数。`--max-batches` 是本次获准使用的总批次，包含首批，省略时仅使用初始批次。脚本优先读取免费分页，人数不足时在上限内逐批续搜，不放宽筛选条件。返回的 `fill.tasks` 列出各批任务和结算，`fill.shortfall` 是缺口。中断后用原请求键恢复。
+
 ## 配额说明
 
 | 操作 | 扣费规则 |

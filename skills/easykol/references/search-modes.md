@@ -40,6 +40,41 @@ exclusions, enterprise ratings/publications and fail closed when an exclusion re
 fails. A missing physical Project row for that exact scope is expected and must not
 turn the search into zero recall.
 
+## Search rounds
+
+The first `search-v2` generates a random `searchRoundId`. Reuse it with
+`--round-id` on every new direction of the same brief. An integration can set
+`EASYKOL_SEARCH_ROUND_ID` for just those subprocesses. Keep that ID separate from
+the per-request idempotency key. A completed task's full visible account list
+is excluded from future queries in the round, even when the user only read the
+first page. Read unused rows in that task for free before buying more results.
+The server groups by authenticated user and round. It matches account IDs across
+queries even when words change. Accounts on different platforms remain distinct.
+
+Example for a brief allowing three batches across two directions. The first
+query returns 35 of the requested 60. Use the first response's actual round ID
+and request the remaining 25 from the second direction, with up to two batches.
+
+```sh
+node "{baseDir}/scripts/api.cjs" search-v2 --platform YOUTUBE --mode keyword --keywords 'road cycling' --regions US --target 60 --max-batches 1
+node "{baseDir}/scripts/api.cjs" search-v2 --platform YOUTUBE --mode keyword --keywords 'bike fit' --regions US --round-id SAVED_ROUND_ID --target 25 --max-batches 2
+```
+
+- `--target` counts new accounts in this call. `--batches` selects the initial
+  order. `--max-batches` caps total batches across that order and its automatic
+  continuations. Omitting the cap authorizes only the initial order. Apply any
+  stricter user budget and never infer extra paid capacity from a shortfall.
+- In target mode, `data` contains the merged delivery. `fill.tasks` lists source
+  IDs, delivered counts and individual settlements. `taskId` is the latest task.
+  `fill.shortfall` and `fill.stopReason` distinguish target reached, no progress,
+  batch limit, session budget, pending work, deadline and failure. Each task's
+  stored export still covers that individual task.
+- To recover a partial fill, replay its original command with the original root
+  key. A replay reconstructs the delivery from the same tasks, so replace the
+  partial output. `--no-wait` submits only the first task. Resume without it to
+  finish the fill. An unsupported round field stops preparation before charging.
+  Never silently retry without the round. Round results are readable on COMPLETED.
+
 ## Commands
 
 ```sh

@@ -3,6 +3,11 @@
 The bundled helper supports `task` and `search-next`. Use the full contract in
 [search-modes.md](search-modes.md).
 
+For a headcount, prefer `search-next --task-id ID --batches 1 --target N --max-batches B`
+with the remaining authorized batch limit. The helper handles the sequence below.
+For a changed query, continue the same brief with `search-v2 --round-id SAVED_ROUND_ID`.
+See [search rounds](search-modes.md#search-rounds).
+
 1. Read the source task with `task --task-id ID`. Validate its actual mode and
    effective parameters; do not infer them from the current conversation alone.
 2. Read all existing pages using nextOffset. This is free and does not search.

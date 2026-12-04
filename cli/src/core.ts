@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -20,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.3.0'
+export const CLI_VERSION = '0.4.0'
 
 /** Default max search quota spendable in one rolling CLI session without --confirm-spend. */
 export const DEFAULT_SEARCH_SESSION_BUDGET = 50
@@ -75,9 +76,18 @@ export function emit(data: unknown, extra?: { quota?: unknown; action?: Action }
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
 }
 
+// Nested calls (including ordinary HTTP and pagination helpers) must return
+// the recovery command for the entire operation, not an intermediate step.
+export const operationResume = new AsyncLocalStorage<string>()
+
 /** Standard error output + exit. */
 export function fail(code: number, message: string, action?: Action): never {
-  const out: Record<string, unknown> = { status: 'error', error: { code, message } }
+  const resume = operationResume.getStore()
+  const out: Record<string, unknown> = {
+    status: 'error',
+    error: { code, message: resume ? `${message} Recover with ${resume}.` : message },
+    ...(resume && { resume }),
+  }
   if (action) out.action = action
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
   process.exit(code)
@@ -374,17 +384,23 @@ export function recordSearchSessionSpend(actualCost: number): void {
 }
 
 /** v2 quotes are task points; keep the shared session guard in raw quota (10 per point). */
-export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean): void {
+export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean, allowPartial = false): boolean {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
+  let reserved = true
   updateSearchSession(state => {
     const previous = state.reservations?.[identity]
     if (previous !== undefined && previous >= quota) return false
     const increase = quota - (previous ?? 0)
+    if (allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+      reserved = false
+      return false
+    }
     assertSearchSessionBudget(increase, confirmSpend, state)
     state.reservations = { ...state.reservations, [identity]: quota }
     state.spent += increase
     return true
   })
+  return reserved
 }
 
 export function reconcileSearchTaskBudget(identity: string, quota: number): void {

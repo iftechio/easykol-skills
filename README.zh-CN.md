@@ -1,0 +1,344 @@
+# EasyKOL Skills
+
+[![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
+[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
+[![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#平台支持矩阵)
+
+[English](README.md) | **简体中文**
+
+**[EasyKOL](https://app.easykol.com/skills)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
+
+专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，并以清晰的人话交付带作品证据的结果。
+
+[核心能力](#核心能力) · [工作原理](#工作原理) · [常用指令示例](#常用指令示例) · [快速安装](#快速安装) · [运行环境与凭据配置](#运行环境与凭据配置) · [平台支持矩阵](#平台支持矩阵) · [计费与安全护栏](#计费与安全护栏) · [技能架构](#技能架构) · [二次开发](#二次开发)
+
+---
+
+## 工作原理
+
+安装一次 Skill，即可把整套 EasyKOL 达人营销工作流接入你的 AI Agent，无需在后台反复点选或手写 API 脚本：
+
+```text
+  用自然语言描述你的找人 / 背调 / 建联需求
+                       │
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  1. 多渠道发现      AI 智能搜索 V2（5 种模式）· 相似达人推荐 ·       │
+  │                     爬虫合辑 · 标签裂变 · 后台全量抓取 · 跨轮去重   │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  2. 背调与拆解      达人档案 · 近期作品 · 作品证据核验 ·             │
+  │                     受众画像（1×/2×/6×）· 假粉检测 · TikTok 挂车核验 ·│
+  │                     视频指标查询 · TikTok/IG 视频 AI 内容拆解        │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  3. 沉淀与提效      项目收藏管理 · 只读快照分享 · Excel 导出 ·       │
+  │                     批量提取邮箱 · 邮箱反查达人 · 飞书多维表格回填   │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  4. 建联与复盘      邮件模板 · 自动跟进序列 · 发件邮箱管理 ·         │
+  │                     个性化群发与追踪 · 已跟踪投放视频免费读趋势     │
+  └─────────────────────────────────────────────────────────────────────┘
+```
+
+### 为什么做成专业 Agent Skill？
+
+- **Agent-First 交互**：用户只需用自然语言提需求，Agent 自动调用内置脚本（或在需要时操作已登录的网页端工作流），用直白结果汇报，绝不倾倒原始 JSON 或泄露凭据。
+- **渐进式披露（Progressive Disclosure）**：精简的 [`SKILL.md`](skills/easykol/SKILL.md) 负责路由与核心规范，按需加载 [`skills/easykol/references/`](skills/easykol/references/) 下的 16 份专题文档，既节省上下文窗口，又保证计费、分页和安全边界准确无误。
+- **接口自描述**：内置脚本 `api.cjs` 提供 `schema --all`、`schema <cmd>`、`exit-codes` 和 `doctor`，Agent 始终查询真实参数定义，不靠猜参数。
+- **零外部依赖**：仅需 Node.js 18.3+，无需全局安装 CLI、无需登录 npm，也不依赖额外的 `node_modules`。
+
+---
+
+## 核心能力
+
+### 1. 多模式智能找达人 & 同一需求跨轮去重
+
+将自然语言 Brief 转化为精准达人名单，覆盖 YouTube、TikTok、Instagram（详见 [搜索模式](skills/easykol/references/search-modes.md)、[筛选条件](skills/easykol/references/search-filters.md)、[续批规则](skills/easykol/references/pro-pagination.md)）：
+
+| 模式 | 适用场景 | 执行机制 | 单批目标数 |
+|------|----------|----------|-----------:|
+| `fast` *（默认）* | 快速出首批名单、初步探词 | 库存召回 + 文本相关性 + 交付后后台刷新 | 40 |
+| `standard` | 正式项目找人、严格硬条件过滤 | 达人画像相关性 + 实时刷新与硬条件复核 | 30 |
+| `beta` | 带货匹配、产品适配与视觉筛选 | 产品/目标受众适配 + 可选视觉筛选 | 30 |
+| `tag` | 指定标准标签召回 | 按明确标签检索，不改写（支持 `historical` / `realtime`） | 40 / 30 |
+| `keyword` | 指定精确关键词召回 | 按明确关键词检索，不改写（支持 `historical` / `realtime`） | 40 / 30 |
+
+- **精细化筛选**：支持平台、地区、语言、粉丝区间、均播/中位数播放或点赞、近期活跃天数、内容分类（一级/二级类目）、内容风格与场景标签、是否真人出镜、有联系方式、TikTok Shop 橱窗、TikTok 视频挂车锚点（`--has-video-cart`）、Instagram 亚马逊联盟标识及排除词。
+- **同一需求跨轮去重与自动补人**：自动维护 `searchRoundId`，同一需求换关键词、标签、模式或补充方向时自动排除已交付账号；配合 `--target` 与 `--max-batches` 先免费读完已有分页，人数不足时按预算逐批补足，绝不放宽硬条件。
+- **相似达人推荐（Lookalike）**：提供任意对标达人主页链接，通过 `similar` 异步挖掘同类型相似创作者。
+
+### 2. 爬虫合辑与后台全量抓取
+
+当你希望直接从平台原生页面数据源采集达人，而非仅做常规搜索时（详见 [爬虫合辑文档](skills/easykol/references/crawlers.md)）：
+
+- **原生数据源采集**：
+  - **Instagram**：关键词、话题标签（Hashtag）、关注列表、粉丝列表、被标记帖子（Tagged）、推荐列表
+  - **TikTok**：关键词、话题标签、BGM 音乐、关注列表、粉丝列表
+  - **YouTube**：关键词
+- **话题标签裂变（Hashtag Expansion）**：基于种子 TikTok / Instagram Hashtag 自动发现高频共现标签，按轮次选择扩展标签继续采集达人。
+- **后台全量抓取**：支持关键词/标签后台全量抓取（`full-discovery-*`），先看实时报价再提交，提供任务列表、进度查询与分页结果读取。
+
+### 3. 达人背调、受众假粉分析与作品证据核验
+
+在建联和付费投放前，用真实作品和受众数据做判断（详见 [库存查询](skills/easykol/references/creator-lookup.md)、[匹配核验规范](skills/easykol/references/creator-match-review.md)、[达人工作流](skills/easykol/references/creator-workflows.md)）：
+
+- **档案与近期作品**：一键获取粉丝数、均播/中位数表现、公开联系方式，以及最多 60 条近期库存作品（自动区分 YouTube Shorts 与长视频）。
+- **作品证据驱动的推荐审查**：要求 Agent 基于 EasyKOL 返回的真实作品与数据给出判断，明确区分“已证实匹配”“证据不足待核”和“未验证条件”，杜绝空口编造。
+- **受众画像与假粉检测**：查看受众年龄分布（18 岁以下 / 18–25 / 25–45 / 45+）、性别比例、核心受众国家（含 T1/T2/T3 分级）与疑似假粉率；支持 **1× / 2× / 6×** 三档采样规模、30 天同档或更高档报告免费复用、独立假粉报告以及异步任务断点查询。
+- **TikTok 视频挂车核验**：针对单个 TikTok 达人核查近期库存作品是否存在明确商品锚点（`tiktok-cart`）。
+
+### 4. 联系方式获取与批量提邮箱
+
+- **单达人邮箱**：查询达人档案（`kol`）时自动带出主页可见邮箱，无需重复发起批量提邮。
+- **邮箱反查达人**：输入完整邮箱（`creators-by-email`），精准匹配库存中关联的 YouTube / TikTok / Instagram 达人账号。
+- **跨平台批量提取邮箱**：传入一批 YouTube、TikTok、Instagram 主页链接（`emails`），异步提取并生成可下载的 Excel 联系方式表格。
+
+### 5. 视频指标查询、AI 视频拆解与已跟踪投放读取
+
+- **跨平台视频数据**：输入单条视频/帖子链接（`video`），快速读取标题、播放量、点赞、评论、分享数（Instagram 单独区分 Share 与 Repost）、发布时间及作者粉丝数，支持 **YouTube、TikTok、Instagram、Facebook、Threads**。
+- **AI 视频内容拆解**：对最长 20 分钟的 **TikTok / Instagram** 视频进行画面与音频深度分析 —— 拆解黄金前 3 秒 Hook、脚本结构、镜头剪辑、配乐风格，或将画面文字与口播翻译为指定语言（详见 [视频分析指南](skills/easykol/references/video-analysis.md)）。
+- **免费查询已跟踪投放视频**：按投放标签、平台、达人或发布时间读取账户下已跟踪的投放视频列表与历史趋势快照，**全程 0 积分消耗**（详见 [已跟踪视频文档](skills/easykol/references/tracked-videos.md)）。
+
+### 6. 项目收藏、快照分享、Excel 导出与飞书多维表格自动回填
+
+- **收藏夹与导出**：创建/重命名 EasyKOL 项目，批量添加/移除收藏达人，生成企业内或公开的只读分享快照，一键导出搜索结果或收藏夹 Excel（搜索导出支持按需附加 `--include-emails`）。
+- **飞书多维表格自动回填**：通过官方 `lark-cli` 与 EasyKOL 浏览器安全授权，帮你在飞书多维表格中配置自动化流程 —— 只要粘贴或修改达人主页链接，表格自动回填粉丝数、播放量中位数等指标到当前行，且自动检测已有冲突流程（详见 [飞书自动化指南](skills/easykol/references/feishu-workflow.md)）。
+
+### 7. 达人邮件建联与邮箱工作流
+
+打通 API 与网页端，同时守住实发安全红线（详见 [邮件 API 文档](skills/easykol/references/email.md)、[网页端邮箱工作流](skills/easykol/references/email-web.md)）：
+
+- **模板与自动跟进**：通过 `/external/v1/email` 查询、创建和更新建联模板（支持 `{{nickname}}` 变量）及多阶段自动跟进序列，管理已连接发件箱、单封发送与发件记录。
+- **个性化群发与收件箱**：结合已登录的 EasyKOL 网页端完成个性化批量发信、查看发送计划进度、查询打开率/回复率统计、处理收件箱回复及完成邮箱 OAuth 授权。
+- **草稿与实发严格隔离**：“写一版看看”“后面要群发”只产出本地草稿，不改动线上模板或触发发送；真实发信、修改已排期跟进均需核验用户明确授权，发送状态不明确时绝不自动重发。
+
+---
+
+## 常用指令示例
+
+安装完成后，直接用自然语言告诉你的 Agent 即可：
+
+```text
+帮我找 40 个美国地区的 YouTube 骑行/车架拟合测评达人，粉丝 2 万到 50 万，均播 1 万以上。
+```
+
+```text
+用 beta 模式在 Instagram 上找适合敏感肌精华推广的护肤博主，完成后导出带邮箱的 Excel。
+```
+
+```text
+采集 Instagram 上 #ceramics 标签下的达人，并找出相关共现标签准备第二轮扩词。
+```
+
+```text
+帮我看看这个 TikTok 达人的基础数据、近期作品、有没有挂车记录，再跑一个 2x 受众分析：https://www.tiktok.com/@example
+```
+
+```text
+拆解这条 Instagram Reel 的开头钩子、剪辑节奏和脚本结构，把口播和字幕翻译成中文：https://www.instagram.com/reel/example/
+```
+
+```text
+查一下我账户里标签为「Q4 投放」的已跟踪视频，总结最近一段时间的播放趋势。
+```
+
+```text
+帮我给这个飞书多维表格配置 EasyKOL 自动回填，粘贴达人主页链接后自动写入粉丝数和播放量中位数。
+```
+
+```text
+根据这批达人名单起草一套 3 封邮件的建联话术和跟进节奏，先发我预览，确认后再保存到 EasyKOL。
+```
+
+---
+
+## 平台支持矩阵
+
+| 功能模块 | YouTube | TikTok | Instagram | Facebook / Threads |
+|----------|:-------:|:------:|:---------:|:------------------:|
+| 智能搜索 V2（`fast` / `standard` / `beta` / `tag` / `keyword`） | ✅ | ✅ | ✅ | — |
+| 相似达人推荐（`similar`） | ✅ | ✅ | ✅ | — |
+| 原生爬虫合辑 | 关键词 | 关键词、标签、BGM、关注、粉丝 | 关键词、标签、关注、粉丝、被标记、推荐列表 | — |
+| 标签裂变 & 后台全量抓取 | 关键词全量 | ✅ | ✅ | — |
+| 达人档案 & 近期库存作品（`kol` / `creator-recent-posts`） | ✅ | ✅ | ✅ | — |
+| 受众画像 & 假粉分析 | ✅ | ✅ | ✅ *（假粉样本有限）* | — |
+| TikTok Shop & 视频挂车锚点核验 | — | ✅ | — | — |
+| 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | — |
+| 视频 / 帖子数据查询（`video`） | ✅ | ✅ | ✅ | ✅ |
+| AI 视频内容拆解（`video-analysis`） | — | ✅ | ✅ | — |
+| 已跟踪投放视频 & 历史趋势（`tracked-videos*`） | ✅ | ✅ | ✅ | — |
+| 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | — |
+
+各平台字段差异与核验边界详见 [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md)。
+
+---
+
+## 快速安装
+
+推荐使用 [`npx skills`](https://skills.sh/) 或 Claude Code 插件市场直接从 GitHub 安装。
+
+### 方式一：`npx skills` CLI（推荐）
+
+#### Claude Code
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent claude-code
+```
+
+#### OpenAI Codex
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent codex
+```
+
+#### Cursor
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent cursor
+```
+
+#### 通用 / 交互式安装
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill easykol
+```
+
+### 方式二：Claude Code 插件市场
+
+```bash
+claude plugin marketplace add https://github.com/iftechio/easykol-skills
+claude plugin install easykol@easykol
+```
+
+### 更新技能
+
+从同一 GitHub 源重新执行安装命令即可同步更新 `SKILL.md`、全部参考文档和内置 `scripts/api.cjs`。
+
+> **运行环境要求**：需要支持本地命令执行且安装有 Node.js 18.3+ 的 Agent 环境（如 Claude Code、Codex、Cursor 等）；无法执行 Node.js 的纯网页对话环境暂不支持 API 脚本调用。
+
+---
+
+## 运行环境与凭据配置
+
+仅安装本 Skill 即可使用。技能内置独立脚本 [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs)，只需 **Node.js 18.3+**，无需全局安装 `easykol` CLI，无需 npm 发布或登录 npm。
+
+### 首次配置
+
+1. **获取 EasyKOL API Key**：前往 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery) 生成个人 API Key。
+2. **安全写入凭据**：可让 Agent 读取已安装的 `SKILL.md` 协助配置，或手动通过标准输入写入（已有的 `~/.easykol/config.json` 与历史搜索日志会自动复用）：
+
+   ```bash
+   # 推荐通过 stdin 传入，避免 API Key 留在命令行历史或对话记录中
+   printf '%s' "$EASYKOL_API_KEY" | node "<skill-dir>/scripts/api.cjs" auth --key-stdin --email you@example.com
+   ```
+
+3. **检查连通性与额度**：让 Agent 运行内置的 `doctor` 和 `quota` 自检。
+
+> **安全提醒**：切勿将真实 API Key 写在命令行参数、共享提示词、日志或代码仓库中。API 认证使用请求头 `ek-api-key` 与 `ek-api-email`。
+
+- **飞书多维表格自动化**：支持专用浏览器设备授权流程（`scripts/feishu-workflow.cjs`），首次配置无需向对话粘贴通用 API Key。
+- **纯网页端邮件操作**（如批量群发、收件箱、邮箱 OAuth 授权）：直接使用你已登录的 EasyKOL 浏览器会话，单独使用时无需配置 API Key。
+
+仓库内的 [`cli/`](cli/) 目录仍保留为可选的独立命令行工具，Skill 本身不安装也不依赖它。npm 版本可能滞后于本仓库，日常在 Agent 中请始终使用 Skill 自带脚本。
+
+---
+
+## 计费与安全护栏
+
+EasyKOL Skills 直接使用你的 EasyKOL 会员额度，与网页版口径保持一致。
+
+### 积分消耗一览
+
+| 类型 | 计费标准 | 对应操作 |
+|------|----------|----------|
+| **免费操作** | **0 积分** | `doctor`、`auth`、`quota`、`schema`、`exit-codes`、`parse-v2`（搜索准备与报价）、`task`（读已保存分页）、`search-export`、`favorites-*`（收藏夹/分享/导出）、`tracked-videos`、`tracked-video-trends`、爬虫报价/状态/分页读取、`audience-result`、`fake-followers-result`、`video-analysis-result`、30 天内有效缓存复用 |
+| **搜索与爬虫** | **按服务端实时报价** | `search-v2`、`search-next`、`source-discovery-submit`、`hashtag-discovery-submit`、`full-discovery-submit`（0 结果搜索批次在结算时自动退回） |
+| **达人与视频查询** | **0.1 AI 积分** | `kol`（每 5 次成功调用）、`video`（每 5 次成功调用）、`emails`（每 5 个 URL，向上取整）、`creator-recent-posts`（每次查询）、`tiktok-cart`（每次查询）、`creators-by-email`（每返回 1 个达人；0 匹配免费） |
+| **深度分析与背调** | **0.5 – 6 AI 积分** | `video-analysis`（**0.5**）、`similar`（**1**）、`fake-followers`（**2**）、`audience`（1× / 2× / 6× 分别对应 **1 / 2 / 6**，默认 2×） |
+
+完整计费细则见 [`skills/easykol/references/quota-heuristics.md`](skills/easykol/references/quota-heuristics.md)。
+
+### 内置安全与成本保护机制
+
+- **先报价后扣费 + 会话预算闸门**：付费搜索前自动免费获取服务端报价；本地共享 2 小时滚动预算默认上限为 **50 原始配额（5 任务点）**，超额时以退出码 `8` 暂停并等待用户明确批准。
+- **幂等键与本地任务日志**：所有付费搜索保存稳定幂等键和本地日志（`~/.easykol/search-tasks/`），轮询超时或中断后可直接恢复原任务，不重复提交、不重复扣费。
+- **作品证据诚实核验**：不支持的筛选条件、缺失指标及未验证项会明确标注为“未核验”，不把猜测当作事实。
+- **高风险写入确认**：邮件实发、自动跟进排期变更和项目删除均需核对明确授权；不确定的发送结果绝不自动重试。
+
+---
+
+## 本技能的能力边界
+
+- 不代替用户直接登录社媒平台发帖、私信或点赞评论
+- 不代替用户做最终预算审批或商务合作拍板
+- 无法在没有 Node.js 运行时的纯聊天窗口中直接调用 API 脚本
+
+---
+
+## 技能架构
+
+遵循开放的 [Agent Skills 规范](https://agentskills.io/specification)：
+
+```text
+easykol-skills/
+├── .claude-plugin/marketplace.json      # Claude Code 插件市场清单
+├── plugins/easykol/                     # 插件封装目录（plugin.json + skill 符号链接）
+├── skills/easykol/
+│   ├── SKILL.md                         # 核心 Agent 指令与意图路由表
+│   ├── scripts/
+│   │   ├── api.cjs                      # 打包后的零依赖 API 传输脚本（Node 18.3+）
+│   │   ├── feishu-workflow.cjs          # 飞书多维表格自动回填配置脚本
+│   │   ├── feishu-easykol-auth.cjs      # 飞书场景专用 EasyKOL 设备授权脚本
+│   │   └── verify-post-citations.cjs    # 达人作品证据引用校验脚本
+│   └── references/                      # 16 份按需加载的领域参考文档
+│       ├── search-modes.md              # V2 搜索模式、搜索轮次去重与断点恢复
+│       ├── search-filters.md            # 各平台搜索与导出筛选参数说明
+│       ├── pro-pagination.md            # 免费分页读取与串行续批规则
+│       ├── crawlers.md                  # 爬虫合辑、标签裂变与后台全量抓取
+│       ├── creator-lookup.md            # 近期作品与邮箱反查达人
+│       ├── creator-match-review.md      # 基于作品证据的达人匹配审核规范
+│       ├── creator-workflows.md         # 收藏夹、分享、假粉报告与 TikTok 挂车
+│       ├── video-analysis.md            # TikTok / Instagram AI 视频内容拆解
+│       ├── tracked-videos.md            # 已跟踪投放视频与趋势免费查询
+│       ├── email.md                     # 邮件 API：模板、自动跟进、发件箱与记录
+│       ├── email-web.md                 # 网页端邮箱：群发、统计、收件箱与 OAuth
+│       ├── feishu-workflow.md           # 飞书多维表格回填授权、查重与配置
+│       ├── platform-support.md          # 平台支持矩阵与字段核验边界
+│       ├── quota-heuristics.md          # 各命令积分计费与会话预算规则
+│       ├── async-tasks.md               # 异步任务轮询与超时恢复说明
+│       └── error-codes.md               # 退出码（0–8）与标准错误结构
+├── cli/                                 # 共享 TypeScript 源码与可选独立 CLI 包
+├── docs/api.md                          # 外部 REST API 接口文档
+└── evals/                               # Skill 评测用例
+```
+
+---
+
+## 二次开发
+
+内置脚本 `skills/easykol/scripts/api.cjs` 由 [`cli/src/`](cli/src/) 下的共享 TypeScript 源码构建生成，Skill 专用入口不包含 npm 安装与自升级命令。
+
+修改 `cli/src/` 源码后，请执行以下命令重新构建并验证：
+
+```bash
+cd cli
+npm ci
+npm run build:skill
+npm run typecheck
+npm run test:skill
+```
+
+提交源码改动时请一并提交重新生成的 `skills/easykol/scripts/api.cjs`（CI 会校验构建产物与源码一致）。仅安装 Skill 的最终用户无需安装上述开发依赖。
+
+如需单独使用命令行工具或对接原始 REST API，请参阅 [`cli/README.md`](cli/README.md) 与 [`docs/api.md`](docs/api.md)。
+
+---
+
+## License
+
+MIT

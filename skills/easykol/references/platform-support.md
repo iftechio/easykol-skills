@@ -24,8 +24,11 @@ Platform values passed to API helper: `YOUTUBE`, `TIKTOK`, `INSTAGRAM` (one per 
 | Field | YouTube | TikTok | Instagram |
 |-------|---------|--------|-----------|
 | `followerCount` | ✅ | ✅ | ✅ |
-| `averagePlayCount` | ✅ (views) | ✅ (views) | `null` |
+| `averagePlayCount` | ✅ (views) | ✅ (views) | `null` in `search` / ✅ (Reels) in `kol` |
 | `averageLikeCount` | `null` | `null` | ✅ (likes) |
+| `medianPlayCount` | ✅ (stored videos) | ✅ (stored videos) | ✅ (stored posts) |
+| `shortsMedianPlayCount` / `shortsMedianPlaySampleCount` | ✅ (`--content-type shorts` or `/shorts` URL) | `null` / `0` | `null` / `0` |
+| `reelsMedianPlayCount` / `reelsMedianPlaySampleCount` | `null` / `0` | `null` / `0` | ✅ (`kol`) |
 | `region` | `null` (not available) | ✅ | ✅ |
 | `language` | ✅ | ✅ | ✅ |
 | `email` | may be empty string | may be empty string | may be empty string |

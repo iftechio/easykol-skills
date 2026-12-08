@@ -116,7 +116,8 @@ The full paths below use the same authentication headers as the other API operat
 
 | Method and full path | Input | Billing |
 |---|---|---|
-| `POST /external/v1/creators/recent-posts` | JSON body with one YouTube, TikTok, or Instagram profile `url` and optional `limit` | 0.1 AI credits per successful query. Failed queries do not charge. |
+| `GET /external/v1/kol?url=...&contentType=shorts\|reels` | Query `url` and optional `contentType` (`shorts` for YouTube, `reels` for Instagram) | 1 quota per 5 calls |
+| `POST /external/v1/creators/recent-posts` | JSON body with one YouTube, TikTok, or Instagram profile `url`, optional `limit`, and optional `contentType` (`videos` \| `shorts` \| `reels`) | 0.1 AI credits per successful query. Failed queries do not charge. |
 | `POST /external/v1/creators/by-email` | JSON body with one complete `email` and optional `limit` | 0.1 AI credits per returned creator. Zero matches are free. |
 
 Both limits are integers from 1 to 60 and default to 20. Both responses include
@@ -125,12 +126,24 @@ Both include a `billing` object with `unit` (`AI_CREDIT`), `basis`
 (`per_query` or `per_creator`), `ratePoints`, `maxPoints`, and the server's
 actual `chargedPoints`. The default email lookup has a cap of 2 points.
 
-Recent posts returns `platform`, `profileUrl`, `profileUpdatedAt`, and `items`.
+`GET /external/v1/kol` returns profile details plus `medianPlayCount`,
+`medianLikeCount`, `medianPlaySampleCount`, `medianLikeSampleCount`,
+`shortsMedianPlayCount`, `shortsMedianPlaySampleCount`, `reelsMedianPlayCount`,
+and `reelsMedianPlaySampleCount`. Instagram profiles always populate the Reels
+median fields; YouTube profiles populate the Shorts median fields when
+`contentType=shorts` or a `/shorts` channel URL is supplied.
+
+Recent posts returns `platform`, `profileUrl`, `profileUpdatedAt`, and `items`
+(plus `contentType`, `medianPlayCount`, and `medianPlaySampleCount` when
+`contentType` is supplied).
 Each item includes `id`, `type`, `url`, `text`, `publishedAt`, `viewCount`,
 `likeCount` and `commentCount`. Missing values are `null`, and known publication
-dates are ordered newest first. A profile missing from the inventory returns 404.
+dates are ordered newest first. When `contentType` is `shorts` (YouTube) or
+`reels` (Instagram), the endpoint queries that short-form channel directly.
+Without `contentType` (or with `contentType=videos` on YouTube), it reads the
+saved profile snapshot, where a profile missing from the inventory returns 404.
 An existing profile with no stored posts returns an empty array and still counts
-as a successful query. This endpoint reads the saved profile snapshot. A timeout
+as a successful query. A timeout
 or connection loss can leave the charge outcome uncertain. Do not retry
 automatically.
 

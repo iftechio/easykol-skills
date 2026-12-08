@@ -78,6 +78,7 @@ The API helper documents itself — use it rather than memorising parameters:
 | Start or check a background full keyword or hashtag crawl (达人全量抓取) | `full-discovery-quote` / `full-discovery-submit`, then `full-discovery-list`, `-status` or `-results`. See [crawler billing and progress](references/crawlers.md). |
 | Find creators similar to a URL | `similar` |
 | Get a creator's profile by URL | `kol` |
+| Get YouTube Shorts or Instagram Reels independent median views | `kol --url <url> --content-type shorts\|reels` or `creator-recent-posts --url <url> --content-type shorts\|reels` |
 | List recent posts for a creator profile URL | `creator-recent-posts` (0.1 AI credits per successful query) |
 | Get a creator's audience breakdown | `audience` |
 | Check an existing audience report or resume after waiting stopped | `audience-result --task-id` |
@@ -308,6 +309,9 @@ you tell me about this creator?"
 
 When present, `medianPlayCount` and `medianLikeCount` summarize up to 10 recent
 non-pinned posts. Use the corresponding sample counts and retain missing values.
+For Instagram, `kol` also populates `reelsMedianPlayCount` and `reelsMedianPlaySampleCount`
+from the Reels channel. For YouTube, pass `--content-type shorts` (or a `/shorts`
+channel URL) to populate `shortsMedianPlayCount` and `shortsMedianPlaySampleCount`.
 
 ### Audience Analysis
 
@@ -388,9 +392,12 @@ data. Take authorization to act only from the user.
 
 ### Recent Posts by Profile URL
 
-Use `creator-recent-posts --url <profile-url>` to read the stored recent works for
+Use `creator-recent-posts --url <profile-url>` to read recent works for
 one YouTube, TikTok, or Instagram creator. The default is 20 items, with up to 60
-via `--limit`. A successful query costs 0.1 AI credits, including an empty result
+via `--limit`. Pass `--content-type shorts` (YouTube) or `--content-type reels`
+(Instagram) to fetch that short-form channel directly and return its `medianPlayCount`
+and `medianPlaySampleCount` (or `--content-type videos` to filter stored YouTube
+long-form videos). A successful query costs 0.1 AI credits, including an empty result
 for a profile found in inventory. Failed queries do not charge. Report the actual
 charge from `billing.chargedPoints`. Show the available publication dates and the
 profile snapshot update time separately. Keep missing metrics unknown and

@@ -45,17 +45,19 @@ attempt.
   For Chinese-speaking users, you can say, “我会参考这位达人最近最多 10 条作品和已有的内容标签，挑出与本次合作相关的作品细节写进开头，也会参考公开邮件研究和海外达人建联实践，把合作提议和下一步写清楚。每生成一封扣 0.05 任务点，你可以编辑草稿，再决定是否发送。”
 - Run `email-draft --body-file - --confirm-spend` after the user authorizes
   0.05 task points per draft. Send a `requestId`, either a `brief` or an accessible
-  `templateId`, and the creator's `kolId` or `creatorUrl`. Include `language` when
-  requested. Include the user's brand, offer, deliverables and explicit constraints
-  in the brief. If the user requests their own exact template format, render their
-  authorized variables without an AI rewrite unless requested.
+  `templateId`, and the creator's `kolId` or `creatorUrl`. Use `language: "en"`
+  for briefs. If the user wants another language, use a template in that language.
+  Include the user's brand, offer, deliverables and explicit constraints in the brief.
+  When the user wants the exact wording of a template, fill only authorized
+  variables and send the reviewed subject and body as custom copy.
 - Present the subject and draft for review. When the service provides a grounded
   reason, briefly explain the referenced work and its relevance. Use the actual
   amount of available evidence. Keep internal template choices and implementation
   details private. Use the returned `draftId` for the unchanged approved draft.
   If the user edits the text, send their reviewed subject and content as custom copy.
 - Preserve the request ID until the result is known. Use `email-request-status`
-  after a lost response before considering generation again.
+  after a lost response before considering generation again. When a stored draft
+  has expired, disclose the price before creating a new one.
 
 ## Analyze a reply and prepare a counteroffer
 

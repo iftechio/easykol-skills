@@ -7,7 +7,7 @@
 
 [English](README.md) | **简体中文**
 
-**[EasyKOL](https://app.easykol.com/skills)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
+**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
 
 专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，并以清晰的人话交付带作品证据的结果。
 

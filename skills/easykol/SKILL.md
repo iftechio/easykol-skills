@@ -12,7 +12,7 @@ description: >-
   setup. For EasyKOL outreach, covers pre-send email checks, personalized writing,
   reply analysis, counteroffer drafts, templates, sending, follow-ups and reporting.
   Creator address discovery uses the contact lookup workflow.
-metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/skills"}}
+metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
 
 # EasyKOL

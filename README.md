@@ -7,7 +7,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/skills)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**).
+The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**).
 
 Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
 

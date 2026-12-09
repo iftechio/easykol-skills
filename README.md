@@ -90,7 +90,7 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 
 - **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (distinguishing YouTube Shorts from long-form videos).
 - **Evidence-Grounded Match Reviews**: Verify what creators actually make, show, or use by citing returned post evidence — separating demonstrated fit from missing/unverified requirements.
-- **Lite Audience Screening**: Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
+- Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
 - **Audience Demographics & Fake-Follower Audits**: Inspect age brackets (`under18`, `18–25`, `25–45`, `above45`), gender split, top audience countries with T1/T2/T3 tiers, and suspected fake-follower rate. Supports **1× / 2× / 6×** sample tiers, 30-day free cache reuse at the same or higher tier, standalone fake-follower reports, and async resumption by task ID.
 - **TikTok Product-Anchor Checks**: Verify whether a TikTok creator's stored recent posts contain explicit video shopping carts (`tiktok-cart`).
 

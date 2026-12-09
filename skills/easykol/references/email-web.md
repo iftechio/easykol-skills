@@ -37,7 +37,7 @@ web controls. In particular, these actions have live effects:
 2. For your own list, paste one email per line into the first intended email
    cell. From Excel or another spreadsheet, copy rows without the header and
    paste them into the first intended recipient row. Multi-column paste uses
-   tab-separated columns in this order: **nickname, email, creator profile URL**.
+   tab-separated columns ordered **nickname, email, creator profile URL**.
    Email is required for sending. Keep a blank first column for a missing name
    when pasting multiple columns. An email-only list needs no other columns.
 3. Paste into a new or empty row when appending. Starting on a populated row

@@ -36,13 +36,22 @@ a refund is final only when settlement.pending=false.
 | `favorites-*` | 0 | Project favorites, sharing and standard favorites Excel export. |
 | `creators-by-email` | 0.1 AI credits per returned creator | Zero matches are free. Default cap of 20 creators costs at most 2 points. |
 | `video` | 0.1 AI credits per 5 successful video data queries | 50 successful queries total 1 AI credit. Web video refresh and AI content analysis have separate billing. |
-| `video-analysis` | **0.5 AI credits** | New task acceptance. Resuming with the same task ID adds no charge. |
-| `video-analysis-result` | free | Read the status and report of an existing task by ID |
 | `similar` | **1 AI credit per call** | Same rate regardless of returned result count |
 | `emails` | **0.1 AI credits per 5 URLs** | Rounded up. 1 URL costs 0.1 AI credits and 6 URLs cost 0.2 AI credits. |
 | [Lite Audience for TikTok, Instagram and YouTube](lite-audience.md) | **0.1 AI credits per successful uncached creator when billing is enabled** | Verify live pricing before submitting. Ten successful uncached creators cost 1 credit. Cached and failed items are free. |
 | `audience` | **1 / 2 / 6 AI credits** | The default is 2×. A free quota read verifies deployment support for 1× or 6× before submission. Recent results at the same or a higher tier can be reused for free. |
 | `audience-result` | 0 | Read an existing audience task by ID |
+
+## Existing helper calls
+
+For analysis and writing in the current Skill workflow, use the user's own AI.
+The prices below apply to existing helper calls when explicitly requested by
+name. Check the live quote before invoking a paid call.
+
+| Command | Cost | Notes |
+|---|---|---|
+| `video-analysis` | **0.5 AI credits** | New task acceptance. Resuming with the same task ID adds no charge. |
+| `video-analysis-result` | free | Read the status and report of an existing task by ID |
 | `email-check` | First 10 successful checks per account free, then 0.01 task points per successful check | `email-check-quote` shows the cost and free uses remaining. Reuse the request ID for a retry. |
 | `email-draft` | 0.05 task points per successful draft | Ask only when authorization for this amount is missing. Checking the result by request ID is free. |
 | `email-conversation-analyze` / `email-conversation-negotiate` | 0 | Analyze an accessible conversation or prepare a counteroffer draft. |

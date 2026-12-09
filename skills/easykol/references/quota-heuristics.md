@@ -40,7 +40,7 @@ a refund is final only when settlement.pending=false.
 | `video-analysis-result` | free | Read the status and report of an existing task by ID |
 | `similar` | **1 AI credit per call** | Same rate regardless of returned result count |
 | `emails` | **0.1 AI credits per 5 URLs** | Rounded up. 1 URL costs 0.1 AI credits and 6 URLs cost 0.2 AI credits. |
-| [TikTok Lite Audience](lite-audience.md) | **0.1 AI credits per successful uncached creator when billing is enabled** | Verify live pricing before submitting. Ten successful uncached creators cost 1 credit. Cached and failed items are free. |
+| [Lite Audience for TikTok, Instagram and YouTube](lite-audience.md) | **0.1 AI credits per successful uncached creator when billing is enabled** | Verify live pricing before submitting. Ten successful uncached creators cost 1 credit. Cached and failed items are free. |
 | `audience` | **1 / 2 / 6 AI credits** | The default is 2×. A free quota read verifies deployment support for 1× or 6× before submission. Recent results at the same or a higher tier can be reused for free. |
 | `audience-result` | 0 | Read an existing audience task by ID |
 | `email-check` | First 10 successful checks per account free, then 0.01 task points per successful check | `email-check-quote` shows the cost and free uses remaining. Reuse the request ID for a retry. |

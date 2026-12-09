@@ -1,13 +1,16 @@
-# TikTok Lite Audience screening
+# Lite Audience screening
 
 Use the independent [Lite Audience page](https://app.easykol.com/audience?view=liteAudience)
-when the user asks for TikTok 轻度受众分析, 超轻度受众分析, or the 0.1-credit
+when the user asks for 轻度受众分析, 超轻度受众分析, or the 0.1-credit
 batch screen. The full audience report has its own 1× / 2× / 6× tiers and
 commands. The signed-in web flow is the supported Skill entry for Lite batches.
 
-1. Verify the EasyKOL account. Enter up to 100 TikTok profile URLs or handles,
-   and set the target market to the requested Western, Latin American,
-   Southeast Asian or global option. Report invalid inputs and duplicates.
+1. Verify the EasyKOL account. Enter up to 100 **TikTok, Instagram or YouTube**
+   profiles in a mixed batch, one per line, and select the target market.
+   Use profile URLs, `tt:@handle`, `ig:@handle`, or `yt:@handle`. YouTube
+   channel IDs and `/channel/UC…` URLs are also supported. A bare `@handle`
+   means TikTok. Use the page's preview to check platform availability and
+   verify the accepted count before submitting.
 2. Read the price shown for the batch before submitting. When billing is
    enabled, one successfully analyzed uncached creator costs 0.1 AI credit.
    Ten such creators cost 1 credit. Cache hits and failed items cost zero.
@@ -19,15 +22,18 @@ commands. The signed-in web flow is the supported Skill entry for Lite batches.
    considering another submission. Existing batch reads and exports are free.
 4. Report each creator's triage, target and risk market shares, top countries,
    sampling method and available sample sizes. Age and gender fields are
-   estimates. Treat the result as a screen and identify which creators need
+   estimates. TikTok can sample comments, Instagram can sample liker regions,
+   and YouTube can use comment text. The report shows the method actually used.
+   Use the user's AI to assess the screen and identify which creators need
    full audience review. Report the batch's actual charge and remaining
    balance when available.
 
 ## Web contract
 
-The signed-in page uses `POST /api/lite-audience/batches` with `links` and
-`targetMarket`, and `GET /api/lite-audience/batches/:batchId` to read the
-receipt. Use the browser session for this path. The public API helper's
+The signed-in page previews valid inputs and the estimated maximum with
+`POST /api/lite-audience/preview`, then submits via `POST /api/lite-audience/batches`.
+Both accept `links` and `targetMarket`. Read the receipt with
+`GET /api/lite-audience/batches/:batchId`. Use the browser session for this path. The public API helper's
 `audience` operation selects a full report tier.
 
 The batch returns `items` and `summary`. Use `result.triageLevel`,

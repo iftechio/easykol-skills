@@ -1,24 +1,19 @@
 ---
 name: easykol
 description: >-
-  Use when the user wants to discover, evaluate, or research creators / KOLs /
-  influencers on YouTube, TikTok, or Instagram. Covers creator discovery
-  (natural-language search, lookalikes, native hashtag, keyword, music, following
-  and follower crawlers, and background full discovery), creator profiling, TikTok Lite Audience screening, audience analysis
-  (age/gender/region/fake-follower rate), recent posts by profile URL, exact creator
-  lookup by email, bulk email extraction, video metrics and AI content analysis
-  of TikTok and Instagram videos, free reads of existing tracked placements and
-  historical metrics, Feishu Bitable automation for creator metrics, and account
-  setup. For EasyKOL outreach, covers pre-send email checks, personalized writing,
-  reply analysis, counteroffer drafts, templates, sending, follow-ups and reporting.
-  Creator address discovery uses the contact lookup workflow.
+  Get EasyKOL creator, recent-post, audience, contact and placement data for
+  YouTube, TikTok and Instagram. Find creators, run Lite Audience screening,
+  manage or export lists, and use the authorized EasyKOL outreach workflow
+  to send and monitor email. The user's own AI analyzes the data and prepares
+  outreach copy. Also supports Feishu Bitable metric backfill.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
 # EasyKOL
 
 Use the bundled helper for API work and the signed-in EasyKOL website for web
-workflows. This Skill covers creator discovery, evidence-based evaluation,
-audience analysis, contact lookup, video and placement metrics, and outreach.
+workflows. EasyKOL supplies discovery results, creator, audience and video
+data, list exports and outreach tools. Use your own AI to analyze the results
+directly or after export, and to prepare outreach copy when requested.
 
 ## Choose the workflow
 
@@ -28,11 +23,11 @@ audience analysis, contact lookup, video and placement metrics, and outreach.
 | Collect creators from platform keywords, hashtags, sounds, followers or following, or start a background full crawl. | [Crawler workflows](references/crawlers.md) |
 | Profile a creator, check recent posts, find contact email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
 | Check whether a creator's actual work meets a campaign brief. | [Creator match review](references/creator-match-review.md) |
-| Run independent **TikTok Lite Audience** screening (轻度／超轻度受众分析). | [TikTok Lite Audience web workflow](references/lite-audience.md) |
+| Run independent **Lite Audience** screening for TikTok, Instagram or YouTube (轻度／超轻度受众分析). | [Lite Audience web workflow](references/lite-audience.md) |
 | Get a full audience report with demographic and suspected fake-follower estimates. | [Full audience analysis](references/creator-evaluation.md#audience-analysis) |
 | Manage favorites, shared lists, standalone fake-follower reports or TikTok Shop product anchors. | [Creator workflows](references/creator-workflows.md) |
-| Draft personalized outreach, check a draft, manage templates or follow-up sequences, or analyze a reply. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
-| Send personalized batches, monitor sent mail and inbox, or bind a mailbox. | [Email web workflow](references/email-web.md) |
+| Manage templates, connected mailboxes and follow-ups. Prepare your own copy or use your AI to interpret replies. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
+| Import recipients, send batches, monitor sent mail and inbox, or bind a mailbox. | [Recipient import](references/email-web.md#import-a-recipient-list) and [email web workflow](references/email-web.md) |
 | Read saved placement metrics or automate a Feishu Bitable. | [Tracked placements](references/tracked-videos.md) or [Feishu workflow](references/feishu-workflow.md) |
 
 ## Set up access
@@ -49,7 +44,7 @@ source files and user-facing output. Update this Skill from its installation
 source to update the bundled helper and references together.
 
 For web workflows, verify the signed-in account and use the documented page.
-Feishu automation and check-only email approval have their own browser setup.
+Feishu automation has its own browser setup.
 Use the appropriate route before requesting credentials.
 
 ## Quote paid work before submitting
@@ -73,12 +68,13 @@ the original task or batch. Avoid automatically submitting another paid task.
    website tasks.
 2. **Assess.** Use profile fields for account context and cite recent work for
    content claims. Keep creator location distinct from audience geography.
-   For TikTok audience fit, Lite screening provides triage and sampling
+   For TikTok, Instagram and YouTube audience fit, Lite screening provides triage and sampling
    evidence. Use a full report for deeper demographic or fake-follower
    review. Mark missing evidence and preserve null metrics.
 3. **Contact.** Use a profile's existing email for a single creator, or quote
-   bulk email extraction for a list. Draft individualized outreach using
-   verifiable details from the creator's work.
+   bulk email extraction for a list. Import an existing recipient list in the
+   web batch form. Let the user's AI draft individualized outreach from
+   verifiable details in the data, then review the copy before sending.
 4. **Review and send.** Drafts and reports are read or preparation tasks. For a
    real send or schedule, verify authorization for the sender, recipients,
    CC/BCC, content, timing and follow-ups. Use the web batch queue for groups.

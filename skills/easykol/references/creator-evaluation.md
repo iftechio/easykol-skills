@@ -105,10 +105,11 @@ and share the URL.
 
 ---
 
-## Video metrics and AI analysis
+## Video metrics
 
-For analysis of the actual video, use [video analysis](video-analysis.md).
-New tasks cost **0.5 AI credits each**. Reading an existing result is free.
+Use the returned video data and relevant evidence in the user's own AI to
+assess creator fit. A metric read does not establish what appears in the
+picture or audio.
 
 Run `node "{baseDir}/scripts/api.cjs" video --url <video-url>` to fetch video metadata: title, view count,
 like count, comment count, share count, Instagram Repost count when supplied,
@@ -121,7 +122,7 @@ combine or substitute these fields.
 
 Supported: YouTube videos, TikTok posts, Instagram reels/posts, Facebook videos
 and Threads posts. Five successful video data queries accrue 0.1 AI credits.
-Website video refresh and AI content analysis have separate billing.
+A new website video refresh has separate billing.
 
 Useful when the user shares a video link and wants quick stats, or wants to check a
 creator's recent content before outreach.

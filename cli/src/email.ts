@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CommandDef, OptionDef } from "./commands";
+import { emailTrialBearer, pollEmailTrialAuthorization, startEmailTrialAuthorization } from "./email-trial";
 import {
   apiCall,
   apiRequest,
@@ -34,6 +35,10 @@ const sharedOption = {
 const spendOption = {
   flags: "--confirm-spend",
   description: "Authorize the quoted task-point cost for this request",
+};
+const freeTrialOption = {
+  flags: "--free-trial",
+  description: "Use the approved free email check for this account",
 };
 const requestIdOption = {
   flags: "--request-id <id>",
@@ -144,10 +149,10 @@ function command(
   };
 }
 
-async function submitTrackedEmailWork(path: string, payload: Record<string, unknown>) {
+async function submitTrackedEmailWork(path: string, payload: Record<string, unknown>, trialBearer?: string) {
   const originalRequestId = requestId(payload.requestId);
   const result = await submitEmailChange(
-    { method: "POST", path, body: payload, timeoutMs: 120_000 },
+    { method: "POST", path, body: payload, timeoutMs: 120_000, emailTrialBearer: trialBearer },
     () => fail(EXIT.NETWORK, "Email request result is uncertain. Check its status before submitting again.", {
       hint: `Use email-request-status --request-id ${originalRequestId}.`,
     }),
@@ -157,22 +162,41 @@ async function submitTrackedEmailWork(path: string, payload: Record<string, unkn
 
 export const EMAIL_COMMANDS: CommandDef[] = [
   command(
+    "email-check-authorize",
+    "Obtain the EasyKOL browser approval link for free email checks",
+    [{ flags: "--new-approval", description: "Start a new approval when the user switches accounts" }],
+    async (o) => emit(await startEmailTrialAuthorization(o.newApproval)),
+    "free",
+  ),
+  command(
+    "email-check-authorize-poll",
+    "Continue free email check setup after approving in the browser",
+    [],
+    async () => emit(await pollEmailTrialAuthorization()),
+    "free",
+  ),
+  command(
     "email-check-quote",
     "Check the next email diagnosis cost and remaining free checks",
-    [],
-    async () => emit(await apiRequest({ path: "/email/check/quote" })),
+    [freeTrialOption],
+    async (o) => emit(await apiRequest({
+      path: "/email/check/quote",
+      emailTrialBearer: o.freeTrial ? emailTrialBearer() : undefined,
+    })),
     "free",
   ),
   command(
     "email-check",
     "Check an email or accessible template for triggered risks",
-    [...bodyOptions, spendOption],
+    [...bodyOptions, spendOption, freeTrialOption],
     async (o) => {
+      if (o.freeTrial && o.confirmSpend)
+        fail(EXIT.PARAMS, "Paid checks require standard EasyKOL API access.");
       const payload = await body(o);
       await submitTrackedEmailWork("/email/check", {
         ...payload,
         maxCostPoints: o.confirmSpend ? 0.01 : 0,
-      });
+      }, o.freeTrial ? emailTrialBearer() : undefined);
     },
     "first 10 successful checks per account free; then 0.01 task points per successful check",
   ),
@@ -209,9 +233,10 @@ export const EMAIL_COMMANDS: CommandDef[] = [
   command(
     "email-request-status",
     "Check the result of a previous email request by its original ID",
-    [requestIdOption],
+    [requestIdOption, freeTrialOption],
     async (o) => emit(await apiRequest({
       path: `/email/requests/${encodeURIComponent(requestId(o.requestId))}`,
+      emailTrialBearer: o.freeTrial ? emailTrialBearer() : undefined,
     })),
     "free",
   ),

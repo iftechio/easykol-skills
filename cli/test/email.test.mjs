@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const requestId = "c59e656c-9211-400d-be3c-ed2f098ec987";
+const trialToken = `ekdem_${"T".repeat(43)}`;
 
 async function harness(t, response = "success", redirectTarget = "/redirected") {
   const dir = mkdtempSync(join(tmpdir(), "easykol-email-"));
@@ -19,9 +20,22 @@ async function harness(t, response = "success", redirectTarget = "/redirected") 
       path: req.url,
       body: raw ? JSON.parse(raw) : undefined,
       email: req.headers["ek-api-email"],
+      ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
     });
     if (response === "disconnect") return req.socket.destroy();
     res.setHeader("content-type", "application/json");
+    if (req.url === "/api/device-auth/code") {
+      return res.end(JSON.stringify({ statusCode: 1000, data: {
+        purpose: "email_diagnostics", deviceCode: "a".repeat(64), userCode: "ABCD-2345",
+        verificationUriComplete: "https://app.easykol.com/device-bind?user_code=ABCD-2345",
+        expiresIn: 300, interval: 5,
+      }}));
+    }
+    if (req.url === "/api/device-auth/token") {
+      return res.end(JSON.stringify({ statusCode: 1000, data: {
+        status: "approved", token: trialToken, expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }}));
+    }
     if (response === "error") {
       res.statusCode = 503;
       return res.end('{"message":"unavailable"}');
@@ -182,6 +196,35 @@ test("checks use a free-only cap unless the user authorizes the paid rate", asyn
     ["POST", "/external/v1/email/check", { ...payload, maxCostPoints: 0 }],
     ["POST", "/external/v1/email/check", { ...payload, maxCostPoints: 0.01 }],
   ]);
+});
+
+test("a free account can approve the check-only flow without exposing the device token", async (t) => {
+  const h = await harness(t);
+  assert.equal((await h.run(["email-check-quote", "--free-trial"])).code, 2);
+  assert.equal(h.requests.length, 0);
+
+  const start = await h.run(["email-check-authorize"]);
+  assert.equal(start.json.data.status, "authorization_pending");
+  assert.equal(start.json.data.verificationUrl, "https://app.easykol.com/device-bind?user_code=ABCD-2345");
+  assert.equal(start.json.data.deviceCode, undefined);
+  assert.equal(h.requests[0].body.purpose, "email_diagnostics");
+
+  const poll = await h.run(["email-check-authorize-poll"]);
+  assert.equal(poll.json.data.status, "ready");
+  assert.ok(!JSON.stringify(poll.json).includes(trialToken));
+
+  const check = ["email-check", "--free-trial", "--body-file", "-"];
+  const payload = JSON.stringify({ requestId, subject: "Outreach", content: "Let's collaborate" });
+  assert.equal((await h.run([...check, "--confirm-spend"], payload)).code, 6);
+  assert.equal((await h.run(check, payload)).code, 0);
+  assert.equal((await h.run(["email-request-status", "--request-id", requestId, "--free-trial"])).code, 0);
+  assert.equal((await h.run(["email-check-quote"])).code, 0);
+  assert.deepEqual(h.requests.slice(2).map(({ path, email, authorization }) => [path, email, authorization]), [
+    ["/external/v1/email/check", undefined, `Bearer ${trialToken}`],
+    [`/external/v1/email/requests/${requestId}`, undefined, `Bearer ${trialToken}`],
+    ["/external/v1/email/check/quote", "actor@example.com", undefined],
+  ]);
+  assert.equal(h.requests[2].body.maxCostPoints, 0);
 });
 
 test("paid drafts require authorization and an ID before contacting EasyKOL", async (t) => {

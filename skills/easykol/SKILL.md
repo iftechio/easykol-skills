@@ -108,6 +108,7 @@ For exact flags always run `node "{baseDir}/scripts/api.cjs" schema <cmd>` first
 
 For a web-only email task, use [the relevant email page](references/email-web.md)
 with the intended signed-in account. API setup is only needed for API operations.
+For free-account email checks, use [check-only browser approval](references/email.md#check-an-email-before-sending).
 
 For Feishu Bitable automation, follow [the Feishu workflow authorization and setup](references/feishu-workflow.md). Its first-time browser approval flow does not require asking the user for an EasyKOL API Key.
 

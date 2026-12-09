@@ -114,6 +114,7 @@ interface CallOptions {
   query?: Record<string, string | undefined>
   version?: 1 | 2
   timeoutMs?: number
+  emailTrialBearer?: string
 }
 
 function isEmailMutation({ method = 'GET', path }: CallOptions): boolean {
@@ -129,7 +130,7 @@ function isDiscoveryCharge({ method, path }: CallOptions): boolean {
 
 async function apiFetch(opts: CallOptions): Promise<Response> {
   const cfg = loadConfig()
-  if (!cfg.apiKey || !cfg.email) {
+  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.', {
       hint: 'Configure your API key and email first',
     })
@@ -144,15 +145,18 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
     : ''
   const url = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`
 
+  const authorization: Record<string, string> = opts.emailTrialBearer
+    ? { Authorization: `Bearer ${opts.emailTrialBearer}` }
+    : { 'ek-api-key': cfg.apiKey as string, 'ek-api-email': cfg.email as string }
+
   return fetch(url, {
     method: opts.method || 'GET',
     headers: {
-      'ek-api-key': cfg.apiKey,
-      'ek-api-email': cfg.email,
+      ...authorization,
       'content-type': 'application/json',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    ...((isEmailMutation(opts) || isDiscoveryCharge(opts)) ? { redirect: 'manual' as const } : {}),
+    ...((opts.emailTrialBearer || isEmailMutation(opts) || isDiscoveryCharge(opts)) ? { redirect: 'manual' as const } : {}),
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...(opts.timeoutMs !== undefined || opts.version === 2
       ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000) }
@@ -180,7 +184,7 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
   if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
     return { ok: false, status: res.status, json: null, networkError: 'Discovery request returned a redirect' }
   }
-  if (isEmailMutation(opts) && res.status >= 300 && res.status < 400) {
+  if ((opts.emailTrialBearer || isEmailMutation(opts)) && res.status >= 300 && res.status < 400) {
     return {
       ok: false,
       status: res.status,

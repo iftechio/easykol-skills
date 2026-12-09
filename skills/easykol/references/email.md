@@ -14,6 +14,15 @@ attempt.
 
 ## Check an email before sending
 
+- A free EasyKOL account can approve check-only access without an API key.
+  Run `email-check-authorize` and show the official approval link. Ask the user
+  to sign in to the intended account and approve, then run `email-check-authorize-poll`
+  at the returned interval. Continue the same check after approval. Use
+  `--free-trial` with the quote, check and status commands for this account.
+  If the user switches accounts, start `email-check-authorize --new-approval`
+  and verify the new account in the approval page.
+  When `freeOnly` is true and no free checks remain, explain that paid checks
+  need standard EasyKOL API access. Keep credentials out of the conversation.
 - Run `email-check-quote` before checking. Each EasyKOL account gets 10 free
   successful checks in total. Subsequent successful checks cost 0.01 task points
   each. State the current cost before the check and report the remaining free

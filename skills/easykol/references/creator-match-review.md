@@ -38,12 +38,13 @@ Keep credentials, unrelated personal data and raw response files out of shared l
 | Background full crawler | `data.taskId`, `data.items[].kolId`, `data.items[].matchedPostId` on a result page, plus `lane` and `term` on the status read | Link each creator to the available matching work ID. If the field is null, record the missing evidence before any further lookup. |
 | Creator profile | `data.url`, `description`, `oneLinePitch`, `aiTags` (all on `data`) | Distinguish the creator's bio from EasyKOL's stored summary and tags. These can explain discovery or identify a work to check. |
 | Recent posts | `data.profileUrl`; `data.items[]` keyed by `id`, with `text`, `url`, `type`, `publishedAt` | Quote the title or caption, give the work link or ID and its publication date when present. Label translated excerpts. `data.profileUpdatedAt` dates the profile record. |
-| Video analysis | Submitted work URL and `data.taskId`; completed `data.result.response` and `data.result.processedAt` | Attribute an observation to the video report. Show a timecode only if supplied. Keep the submitted URL with the report because the result read may only identify the task. |
+| Existing video report | Submitted work URL and `data.taskId`; completed `data.result.response` and `data.result.processedAt` | Attribute an observation to the video report. Show a timecode only if supplied. Keep the submitted URL with the report because the result read may only identify the task. |
 
 Use existing task pages and saved evidence first. Deduplicate creators and posts
-before any paid checks. Look up recent posts or analyze an eligible video only
-if the missing fact could change the decision and the cost fits the authorized
-scope. An image, a caption and a completed video report provide different evidence.
+before paid lookups. When a missing fact could change the decision, use an
+authorized lookup to collect the needed evidence. Use the user's own AI to
+review the picture or sound when that tool can access the work. A caption, a
+still image and a video provide different evidence.
 
 For excerpts from recent-post responses, save the helper's standard output on
 the original read. Verify your selected quotations locally before delivery:

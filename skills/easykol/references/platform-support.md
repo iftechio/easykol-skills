@@ -15,7 +15,7 @@ Platform values passed to API helper: `YOUTUBE`, `TIKTOK`, `INSTAGRAM` (one per 
 | `audience` | ✅ | ✅ | ✅ |
 | `emails` | ✅ | ✅ | ✅ |
 | `video` | ✅ | ✅ | ✅ (posts/reels) |
-| `video-analysis` | — | ✅ (video) | ✅ (video posts/reels) |
+| [Lite Audience screening](lite-audience.md) | ✅ | ✅ | ✅ |
 
 ## Field Notes by Command
 

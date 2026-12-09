@@ -7,9 +7,9 @@
 
 [English](README.md) | **简体中文**
 
-**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
+**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
 
-专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，并以清晰的人话交付带作品证据的结果。
+专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
 
 [核心能力](#核心能力) · [工作原理](#工作原理) · [常用指令示例](#常用指令示例) · [快速安装](#快速安装) · [运行环境与凭据配置](#运行环境与凭据配置) · [平台支持矩阵](#平台支持矩阵) · [计费与安全护栏](#计费与安全护栏) · [技能架构](#技能架构) · [二次开发](#二次开发)
 
@@ -29,9 +29,9 @@
   └────────────────────┬────────────────────────────────────────────────┘
                        ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  2. 背调与拆解      达人档案 · 近期作品 · 作品证据核验 ·             │
+  │  2. 画像与受众      达人档案 · 近期作品 · 作品证据核验 ·             │
   │                     受众画像（1×/2×/6×）· 假粉检测 · TikTok 挂车核验 ·│
-  │                     视频指标查询 · TikTok/IG 视频 AI 内容拆解        │
+  │                     视频指标查询 · 超轻度受众初筛                   │
   └────────────────────┬────────────────────────────────────────────────┘
                        ▼
   ┌─────────────────────────────────────────────────────────────────────┐
@@ -48,7 +48,7 @@
 ### 为什么做成专业 Agent Skill？
 
 - **Agent-First 交互**：用户只需用自然语言提需求，Agent 自动调用内置脚本（或在需要时操作已登录的网页端工作流），用直白结果汇报，绝不倾倒原始 JSON 或泄露凭据。
-- **渐进式披露（Progressive Disclosure）**：精简的 [`SKILL.md`](skills/easykol/SKILL.md) 负责路由与核心规范，按需加载 [`skills/easykol/references/`](skills/easykol/references/) 下的 16 份专题文档，既节省上下文窗口，又保证计费、分页和安全边界准确无误。
+- **渐进式披露（Progressive Disclosure）**：精简的 [`SKILL.md`](skills/easykol/SKILL.md) 负责路由与核心规范，按需加载 [`skills/easykol/references/`](skills/easykol/references/) 下的专题文档，既节省上下文窗口，又保证计费、分页和安全边界准确无误。
 - **接口自描述**：内置脚本 `api.cjs` 提供 `schema --all`、`schema <cmd>`、`exit-codes` 和 `doctor`，Agent 始终查询真实参数定义，不靠猜参数。
 - **零外部依赖**：仅需 Node.js 18.3+，无需全局安装 CLI、无需登录 npm，也不依赖额外的 `node_modules`。
 
@@ -90,6 +90,7 @@
 - **档案与近期作品**：一键获取粉丝数、均播/中位数表现、公开联系方式，以及最多 60 条近期库存作品（自动区分 YouTube Shorts 与长视频）。
 - **作品证据驱动的推荐审查**：要求 Agent 基于 EasyKOL 返回的真实作品与数据给出判断，明确区分“已证实匹配”“证据不足待核”和“未验证条件”，杜绝空口编造。
 - **受众画像与假粉检测**：查看受众年龄分布（18 岁以下 / 18–25 / 25–45 / 45+）、性别比例、核心受众国家（含 T1/T2/T3 分级）与疑似假粉率；支持 **1× / 2× / 6×** 三档采样规模、30 天同档或更高档报告免费复用、独立假粉报告以及异步任务断点查询。
+- 用 Skill 的 [超轻度受众分析入口](skills/easykol/references/lite-audience.md) 批量初筛 **TikTok、Instagram、YouTube** 达人的受众地区、目标市场占比和风险。单批最多 100 位，可混合平台，结果可导出 Excel。
 - **TikTok 视频挂车核验**：针对单个 TikTok 达人核查近期库存作品是否存在明确商品锚点（`tiktok-cart`）。
 
 ### 4. 联系方式获取与批量提邮箱
@@ -98,10 +99,9 @@
 - **邮箱反查达人**：输入完整邮箱（`creators-by-email`），精准匹配库存中关联的 YouTube / TikTok / Instagram 达人账号。
 - **跨平台批量提取邮箱**：传入一批 YouTube、TikTok、Instagram 主页链接（`emails`），异步提取并生成可下载的 Excel 联系方式表格。
 
-### 5. 视频指标查询、AI 视频拆解与已跟踪投放读取
+### 5. 视频指标查询与已跟踪投放读取
 
 - **跨平台视频数据**：输入单条视频/帖子链接（`video`），快速读取标题、播放量、点赞、评论、分享数（Instagram 单独区分 Share 与 Repost）、发布时间及作者粉丝数，支持 **YouTube、TikTok、Instagram、Facebook、Threads**。
-- **AI 视频内容拆解**：对最长 20 分钟的 **TikTok / Instagram** 视频进行画面与音频深度分析 —— 拆解黄金前 3 秒 Hook、脚本结构、镜头剪辑、配乐风格，或将画面文字与口播翻译为指定语言（详见 [视频分析指南](skills/easykol/references/video-analysis.md)）。
 - **免费查询已跟踪投放视频**：按投放标签、平台、达人或发布时间读取账户下已跟踪的投放视频列表与历史趋势快照，**全程 0 积分消耗**（详见 [已跟踪视频文档](skills/easykol/references/tracked-videos.md)）。
 
 ### 6. 项目收藏、快照分享、Excel 导出与飞书多维表格自动回填
@@ -113,9 +113,8 @@
 
 打通 API 与网页端，同时守住实发安全红线（详见 [邮件 API 文档](skills/easykol/references/email.md)、[网页端邮箱工作流](skills/easykol/references/email-web.md)）：
 
-- **发前风险检测**只列出草稿触发的风险。每个账号前 10 次成功检测免费，从第 11 次起每次成功扣 0.01 任务点。
-- **达人个性化代写**结合达人最近最多 10 条作品、已有内容标签和合作需求，帮你写出有具体作品依据的开场与合作邀请。每封成功生成的邮件扣 0.05 任务点。
-- **来信分析与砍价**提取达人报价和合作条件，按你给的预算拟一封还价邮件。看过草稿后可用已绑定邮箱回复。
+- 打开「邮件群发 → 批量发送」，把每行一个邮箱贴到收件人表格的邮箱列，或从 Excel 复制「昵称、邮箱、达人主页链接」三列，省略表头。检查邮箱、重复项和人数后再进入发送流程。详见 [名单导入步骤](skills/easykol/references/email-web.md#import-a-recipient-list)。
+- EasyKOL 提供达人数据、发信和已同步的回信。使用自己的 AI 起草邀约、总结回信或准备回复。
 - **模板与自动跟进**：通过 `/external/v1/email` 查询、创建和更新建联模板（支持 `{{nickname}}` 变量）及多阶段自动跟进序列，管理已连接发件箱、单封发送与发件记录。
 - **个性化群发与收件箱**：结合已登录的 EasyKOL 网页端完成个性化批量发信、查看发送计划进度、查询打开率/回复率统计、处理收件箱回复及完成邮箱 OAuth 授权。
 - **草稿与实发严格隔离**：“写一版看看”“后面要群发”只产出本地草稿，不改动线上模板或触发发送；真实发信、修改已排期跟进均需核验用户明确授权，发送状态不明确时绝不自动重发。
@@ -170,10 +169,10 @@
 | 标签裂变 & 后台全量抓取 | 关键词全量 | ✅ | ✅ | — |
 | 达人档案 & 近期库存作品（`kol` / `creator-recent-posts`） | ✅ | ✅ | ✅ | — |
 | 受众画像 & 假粉分析 | ✅ | ✅ | ✅ *（假粉样本有限）* | — |
+| [超轻度受众分析](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — |
 | TikTok Shop & 视频挂车锚点核验 | — | ✅ | — | — |
 | 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | — |
 | 视频 / 帖子数据查询（`video`） | ✅ | ✅ | ✅ | ✅ |
-| AI 视频内容拆解（`video-analysis`） | — | ✅ | ✅ | — |
 | 已跟踪投放视频 & 历史趋势（`tracked-videos*`） | ✅ | ✅ | ✅ | — |
 | 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | — |
 
@@ -259,10 +258,11 @@ EasyKOL Skills 直接使用你的 EasyKOL 会员额度，与网页版口径保�
 
 | 类型 | 计费标准 | 对应操作 |
 |------|----------|----------|
-| **免费操作** | **0 积分** | `doctor`、`auth`、`quota`、`schema`、`exit-codes`、`parse-v2`（搜索准备与报价）、`task`（读已保存分页）、`search-export`、`favorites-*`（收藏夹/分享/导出）、`tracked-videos`、`tracked-video-trends`、爬虫报价/状态/分页读取、`audience-result`、`fake-followers-result`、`video-analysis-result`、30 天内有效缓存复用 |
+| **免费操作** | **0 积分** | `doctor`、`auth`、`quota`、`schema`、`exit-codes`、`parse-v2`（搜索准备与报价）、`task`（读已保存分页）、`search-export`、`favorites-*`（收藏夹/分享/导出）、`tracked-videos`、`tracked-video-trends`、爬虫报价/状态/分页读取、`audience-result`、`fake-followers-result`、30 天内有效缓存复用 |
 | **搜索与爬虫** | **按服务端实时报价** | `search-v2`、`search-next`、`source-discovery-submit`、`hashtag-discovery-submit`、`full-discovery-submit`（0 结果搜索批次在结算时自动退回） |
 | **达人与视频查询** | **0.1 AI 积分** | `kol`（每 5 次成功调用）、`video`（每 5 次成功调用）、`emails`（每 5 个 URL，向上取整）、`creator-recent-posts`（每次查询）、`tiktok-cart`（每次查询）、`creators-by-email`（每返回 1 个达人；0 匹配免费） |
-| **深度分析与背调** | **0.5 – 6 AI 积分** | `video-analysis`（**0.5**）、`similar`（**1**）、`fake-followers`（**2**）、`audience`（1× / 2× / 6× 分别对应 **1 / 2 / 6**，默认 2×） |
+| **受众与相似达人** | **1 – 6 AI 积分** | `similar`（**1**）、`fake-followers`（**2**）、`audience`（1× / 2× / 6× 分别对应 **1 / 2 / 6**，默认 2×） |
+| **超轻度受众分析** | **按页面实时报价** | 启用扣费后，每位成功的新分析扣 **0.1 AI 积分**，10 位扣 **1 分**。暂停扣费期间免费。预览、缓存命中、失败、查看和导出旧结果免费。 |
 
 完整计费细则见 [`skills/easykol/references/quota-heuristics.md`](skills/easykol/references/quota-heuristics.md)。
 

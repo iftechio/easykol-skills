@@ -12,6 +12,66 @@ action after verifying its scope. The API helper stops on redirects for email
 writes. If a change returns a redirect, check the current state before another
 attempt.
 
+## Check an email before sending
+
+- Run `email-check-quote` before checking. Each EasyKOL account gets 10 free
+  successful checks in total. Subsequent successful checks cost 0.01 task points
+  each. State the current cost before the check and report the remaining free
+  uses afterward. The quote is free.
+- Run `email-check --body-file -` with JSON via stdin. Use a new UUID in
+  `requestId` for each new check. Supply `subject` and `content` for pasted copy
+  or `templateId` for an accessible saved template. A sending mailbox is only
+  needed for sending. When the quote is paid, add `--confirm-spend` once the
+  user has authorized 0.01 task points for that check.
+- Show the risks reported in the result, with the affected text or field when
+  supplied. If there are no reported flags, say no checked risks were found.
+  Keep internal examples, templates, the complete rule list and thresholds private.
+  Keep a requested rewrite separate from the detection report.
+- For a lost response use `email-request-status --request-id <requestId>`. If the
+  server permits a retry, reuse the same identifier and unchanged payload.
+  An edited draft is a new check. Check results do not predict inbox delivery.
+
+## Write personalized outreach
+
+- When the user first chooses EasyKOL writing, explain the value and price in
+  their language. You can say, “EasyKOL looks at up to 10 recent posts and the
+  creator's content tags to find a specific opening tied to your collaboration.
+  It applies public email research and creator-outreach guidance to the subject,
+  opening and request so the creator can quickly see why you're reaching out
+  and how to reply. A completed draft costs 0.05 task points. You can edit it
+  before sending.” Mention EasyKOL's aggregated outreach experience when the
+  response confirms that evidence was used. Use the evidence actually returned
+  when explaining the draft. The user can also send their own copy or saved template.
+  For Chinese-speaking users, you can say, “我会参考这位达人最近最多 10 条作品和已有的内容标签，挑出与本次合作相关的作品细节写进开头，也会参考公开邮件研究和海外达人建联实践，把合作提议和下一步写清楚。每生成一封扣 0.05 任务点，你可以编辑草稿，再决定是否发送。”
+- Run `email-draft --body-file - --confirm-spend` after the user authorizes
+  0.05 task points per draft. Send a `requestId`, either a `brief` or an accessible
+  `templateId`, and the creator's `kolId` or `creatorUrl`. Include `language` when
+  requested. Include the user's brand, offer, deliverables and explicit constraints
+  in the brief. If the user requests their own exact template format, render their
+  authorized variables without an AI rewrite unless requested.
+- Present the subject and draft for review. When the service provides a grounded
+  reason, briefly explain the referenced work and its relevance. Use the actual
+  amount of available evidence. Keep internal template choices and implementation
+  details private. Use the returned `draftId` for the unchanged approved draft.
+  If the user edits the text, send their reviewed subject and content as custom copy.
+- Preserve the request ID until the result is known. Use `email-request-status`
+  after a lost response before considering generation again.
+
+## Analyze a reply and prepare a counteroffer
+
+- Identify the email thread in the linked EasyKOL account. Use
+  `email-conversation-analyze --id <emailRecordId>` and report the latest substantive
+  reply, confirmed quote and currency, the requested deliverables and any unclear
+  terms. Use the quote evidence returned by the service.
+- `email-conversation-negotiate --id <emailRecordId> --body-file -` takes a
+  `requestId`, `currency` and `maxAmount`. Pass `targetAmount`, `strategy` or
+  `instruction` when provided. State the proposed amount, currency and terms
+  before sending. If the quote, required terms or the user's price limit is
+  unclear, resolve the gap first. Sending is a separate authorized action.
+- Send a reviewed reply in the original thread. Use its `replyToEmailRecordId`
+  and the verified sender and recipient. Keep exact sender, recipient and thread
+  scope when returning to a pending request.
+
 ## Templates
 
 - `email-template-list`, `email-template-get --id`: read existing content first.
@@ -31,7 +91,14 @@ attempt.
   count limits.
 
 Example update: `{"subject":"A collaboration idea for {{nickname}}","content":"Hi {{nickname}}, ..."}`.
-Draft or rewrite locally, then save within the user's authorized scope.
+Save the user's reviewed text or draft within their authorized scope. Verify the
+saved template by ID. If the user designates it as their usual template for a
+project, use `email-project-template-set --project-id <projectId> --template-id <id>`.
+On later requests for that project, look up the preference with
+`email-project-template-get --project-id <projectId>`. The preference is stored
+for this account and Skill installation. Fetch the saved template, preserve
+formatting and voice, and verify the final text before sending. Apply any
+explicit template choice on the current request first.
 
 ## Automatic follow-ups
 
@@ -69,12 +136,15 @@ Before `email-send --body-file ... --confirm-send`, verify the actual recipient,
 sender, subject, content, CC/BCC and automatic follow-up sequence. Use the
 verified addresses in `email` and `usingEmail` so delivery uses the addresses
 the user authorized. Fields also include templateId or followUpTemplateId,
-kolId, projectId, subject, content, replyToEmailRecordId. Custom subject+content
-can replace template selection. Supplying a project and creator can also mark that
+kolId, projectId, subject, content, replyToEmailRecordId. Include a new `requestId`
+for each newly authorized send. Choose `draftId`, custom `subject` and `content`,
+or a saved template as the source. An approved `draftId` sends the saved draft
+without text overrides. Supplying a project and creator can also mark that
 creator as liked, matching web sending; include this effect in the review.
 
 Never retry sending automatically: a network error may occur after delivery. Check
-mailbox/web records and report uncertain delivery before considering another send.
+`email-request-status` with the original ID and mailbox/web records, and report
+uncertain delivery before considering another send.
 Use `email-record --id <returned-record-id>` to check a result. `submissionState=ACCEPTED`
 means a persisted `sentAt` confirms submission; it does not guarantee inbox delivery.
 `UNCONFIRMED` means `sentAt` is missing, even if legacy `status` says SENT. Do not

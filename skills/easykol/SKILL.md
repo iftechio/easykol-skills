@@ -9,8 +9,8 @@ description: >-
   lookup by email, bulk email extraction, video metrics and AI content analysis
   of TikTok and Instagram videos, free reads of existing tracked placements and
   historical metrics, Feishu Bitable automation for creator metrics, and account
-  setup. For requests about EasyKOL outreach or its mailboxes, covers templates,
-  personalized batch delivery, follow-up schedules, inbox, and reporting.
+  setup. For EasyKOL outreach, covers pre-send email checks, personalized writing,
+  reply analysis, counteroffer drafts, templates, sending, follow-ups and reporting.
   Creator address discovery uses the contact lookup workflow.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/skills"}}
 ---
@@ -35,6 +35,8 @@ Never expose raw operations, JSON or credentials in the user-facing answer.
 - User wants to check a creator's profile, follower count, or contact info
 - User wants audience demographics: age, gender, region, or fake-follower rate
 - User wants to bulk-extract emails for a list of creator URLs
+- User wants EasyKOL to check a draft for risks, write a personalized outreach
+  email, explain a creator's reply or prepare a counteroffer
 - User wants to send or schedule EasyKOL outreach, configure follow-ups, manage
   a connected mailbox, or check opens and replies
 - User wants video metrics or wants AI to analyze, break down or translate a TikTok or Instagram video
@@ -90,7 +92,9 @@ The API helper documents itself — use it rather than memorising parameters:
 | Fetch video / post data independently by URL | `video` |
 | Analyze, break down or translate TikTok / Instagram video content | `video-analysis` or `video-analysis-result` for an existing task. Read [video analysis](references/video-analysis.md) |
 | Set up automatic creator metric backfill in Feishu Bitable | Read `references/feishu-workflow.md` |
-| Draft or preview outreach copy | Prepare the draft in chat or a local artifact. See [email action scope](#easykol-email-outreach). |
+| Check an outreach draft or template for risks | `email-check-quote` / `email-check`. See the [email API workflow](references/email.md#check-an-email-before-sending). |
+| Write personalized outreach with EasyKOL, or analyze and negotiate a reply | `email-draft`, `email-conversation-analyze`, `email-conversation-negotiate`. See the [email API workflow](references/email.md#write-personalized-outreach). |
+| Edit or preview the user's own outreach copy | Prepare the draft in chat or a local artifact, or use their saved EasyKOL template. |
 | Manage email templates, automatic follow-ups, connected senders, a single send or its result | [Email API workflow](references/email.md) |
 | Send a batch, check batch progress, query read/reply statistics, use the inbox or authorize a mailbox | [Email web workflow](references/email-web.md) |
 | Check remaining credits | `quota` |
@@ -361,7 +365,8 @@ the intended account before switching between API and browser, and never change
 to a different sender or enterprise to work around missing permission.
 
 - **Find contacts, draft, preview or report:** Use [contact lookup](#4-retrieving-emails),
-  prepare copy in chat or locally, or read the requested records. In a review
+  [EasyKOL checks and writing](references/email.md#check-an-email-before-sending)
+  when requested, or prepare the user's own copy. In a review
   request, “发我看看” means show the draft or list. “后面要群发” describes a
   future send. Leave EasyKOL templates, mailboxes and send plans untouched.
   For status queries, read stored data. Trigger mailbox sync separately when

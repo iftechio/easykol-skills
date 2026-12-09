@@ -114,6 +114,9 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 
 Manage end-to-end creator outreach with strict authorization boundaries ([API email guide](skills/easykol/references/email.md), [web mailbox guide](skills/easykol/references/email-web.md)):
 
+- **Pre-send Email Check** lists the risks found in your draft. Each account gets 10 free successful checks, followed by 0.01 task points per successful check.
+- **Personalized Writing** uses up to 10 recent posts, available creator content tags and your brief to draft a relevant opening and a clear invitation. A successful draft costs 0.05 task points.
+- **Reply Analysis and Negotiation** summarizes the creator’s quote and terms and prepares a counteroffer within the budget you set. Review the draft and send it from your connected mailbox.
 - **Templates & Follow-Up Sequences**: Read, create, and update outreach templates (`{{nickname}}`) and multi-stage automated follow-up schedules via `/external/v1/email`.
 - **Senders, Bulk Delivery & Inbox**: Manage connected mailboxes, send single emails, inspect delivery records, and operate EasyKOL web workflows for personalized bulk sending, send-plan tracking, open/reply analytics, inbox handling, and OAuth authorization.
 - **Draft vs. Send Separation**: Drafting, reviewing, or previewing copy never modifies live templates or sends mail. Real sends and schedule changes require verified user authorization, and uncertain sends are never auto-retried.

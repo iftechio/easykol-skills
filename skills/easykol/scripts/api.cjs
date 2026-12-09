@@ -5,7 +5,7 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto4 = require("crypto");
+var import_node_crypto5 = require("crypto");
 
 // src/search.ts
 var import_node_crypto2 = require("crypto");
@@ -32,7 +32,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.4.0";
+var CLI_VERSION = "0.5.0";
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
 var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");
@@ -1537,7 +1537,9 @@ var HASHTAG_COMMANDS = [
 ];
 
 // src/email.ts
+var import_node_crypto4 = require("crypto");
 var import_node_fs5 = require("fs");
+var import_node_path4 = require("path");
 var bodyOptions = [
   {
     flags: "--body-file <path>",
@@ -1552,6 +1554,19 @@ var sharedOption = {
   flags: "--shared",
   description: "Current enterprise shared templates; writes require administrator"
 };
+var spendOption = {
+  flags: "--confirm-spend",
+  description: "Authorize the quoted task-point cost for this request"
+};
+var requestIdOption = {
+  flags: "--request-id <id>",
+  description: "ID supplied with the original request"
+};
+var projectIdOption = {
+  flags: "--project-id <id>",
+  description: "Project whose email template preference is requested"
+};
+var requestIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 var templatePath = (opts) => opts.shared ? "/email/enterprise/templates" : "/email/templates";
 var id = (opts) => encodeURIComponent(required(opts.id, "--id"));
 async function body(opts) {
@@ -1568,6 +1583,18 @@ async function body(opts) {
     fail(EXIT.PARAMS, "Body must be a JSON object");
   return parsed;
 }
+function requestId(value) {
+  if (typeof value !== "string" || !requestIdPattern.test(value))
+    fail(EXIT.PARAMS, "A stable UUID is required for requestId");
+  return value;
+}
+function projectTemplatePath(projectId2) {
+  const config = loadConfig();
+  const email = required(config.email, "EasyKOL account email");
+  const apiBase = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
+  const key2 = (0, import_node_crypto4.createHash)("sha256").update(JSON.stringify([apiBase, email.trim().toLowerCase(), projectId2])).digest("hex");
+  return (0, import_node_path4.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
+}
 async function submitEmailChange(options2, reportUncertain) {
   let result;
   try {
@@ -1577,14 +1604,23 @@ async function submitEmailChange(options2, reportUncertain) {
   }
   if (result.ok) return result;
   if (result.networkError || result.status >= 500) return reportUncertain();
+  const conflict = result.status === 409 ? result.json?.data : void 0;
+  if (conflict?.code === "EMAIL_CHECK_PRICE_CHANGED")
+    fail(EXIT.PARAMS, "Email check price changed. Get the current quote before checking.", {
+      hint: "Use email-check-quote and confirm the 0.01 task-point price if required."
+    });
+  if (["EMAIL_REQUEST_IN_PROGRESS", "EMAIL_SEND_UNCONFIRMED", "EMAIL_DRAFT_SEND_EXISTS"].includes(conflict?.code) && typeof conflict.requestId === "string" && requestIdPattern.test(conflict.requestId))
+    fail(EXIT.NETWORK, "This email request already exists. Check its status before continuing.", {
+      hint: `Use email-request-status --request-id ${conflict.requestId}.`
+    });
   return failHttp(loadConfig().apiBase || DEFAULT_API_BASE, result);
 }
-function failUncertainSend() {
+function failUncertainSend(originalRequestId) {
   fail(
     EXIT.NETWORK,
     "Email submission result is uncertain; do not resend automatically. Check email records first.",
     {
-      hint: "Check email-record or email-records before considering another send."
+      hint: originalRequestId ? `Check email-request-status --request-id ${originalRequestId} and email-record before considering another send.` : "Check email-record or email-records before considering another send."
     }
   );
 }
@@ -1597,16 +1633,85 @@ function failUncertainFollowups() {
     }
   );
 }
-function command(name, summary, options2, run) {
+function command(name, summary, options2, run, billing = "no extra API task points; existing web email rules apply") {
   return {
     name,
     summary,
-    billing: "no extra API task points; existing web email rules apply",
+    billing,
     options: options2,
     run
   };
 }
+async function submitTrackedEmailWork(path2, payload) {
+  const originalRequestId = requestId(payload.requestId);
+  const result = await submitEmailChange(
+    { method: "POST", path: path2, body: payload, timeoutMs: 12e4 },
+    () => fail(EXIT.NETWORK, "Email request result is uncertain. Check its status before submitting again.", {
+      hint: `Use email-request-status --request-id ${originalRequestId}.`
+    })
+  );
+  emit(result.json?.data ?? result.json);
+}
 var EMAIL_COMMANDS = [
+  command(
+    "email-check-quote",
+    "Check the next email diagnosis cost and remaining free checks",
+    [],
+    async () => emit(await apiRequest({ path: "/email/check/quote" })),
+    "free"
+  ),
+  command(
+    "email-check",
+    "Check an email or accessible template for triggered risks",
+    [...bodyOptions, spendOption],
+    async (o) => {
+      const payload = await body(o);
+      await submitTrackedEmailWork("/email/check", {
+        ...payload,
+        maxCostPoints: o.confirmSpend ? 0.01 : 0
+      });
+    },
+    "first 10 successful checks per account free; then 0.01 task points per successful check"
+  ),
+  command(
+    "email-draft",
+    "Generate a personalized outreach draft using EasyKOL creator context",
+    [...bodyOptions, spendOption],
+    async (o) => {
+      if (!o.confirmSpend)
+        fail(EXIT.PARAMS, "An EasyKOL email draft costs 0.05 task points. Use --confirm-spend after authorization.");
+      await submitTrackedEmailWork("/email/draft", await body(o));
+    },
+    "0.05 task points per successful draft"
+  ),
+  command(
+    "email-conversation-analyze",
+    "Analyze a visible email conversation and its latest reply",
+    [idOption],
+    async (o) => emit(await apiRequest({
+      method: "POST",
+      path: `/email/conversations/${id(o)}/analyze`,
+      body: {},
+      timeoutMs: 12e4
+    })),
+    "free"
+  ),
+  command(
+    "email-conversation-negotiate",
+    "Draft a counteroffer for an accessible conversation within a stated budget",
+    [idOption, ...bodyOptions],
+    async (o) => submitTrackedEmailWork(`/email/conversations/${id(o)}/negotiate`, await body(o)),
+    "free"
+  ),
+  command(
+    "email-request-status",
+    "Check the result of a previous email request by its original ID",
+    [requestIdOption],
+    async (o) => emit(await apiRequest({
+      path: `/email/requests/${encodeURIComponent(requestId(o.requestId))}`
+    })),
+    "free"
+  ),
   command(
     "email-template-list",
     "List personal or enterprise templates",
@@ -1642,6 +1747,48 @@ var EMAIL_COMMANDS = [
         body: await body(o)
       })
     )
+  ),
+  command(
+    "email-project-template-get",
+    "Read this Skill installation's template preference for a project",
+    [projectIdOption],
+    async (o) => {
+      const projectId2 = required(o.projectId, "--project-id");
+      const path2 = projectTemplatePath(projectId2);
+      try {
+        const { templateId } = JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8"));
+        emit({ projectId: projectId2, templateId });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        emit({ projectId: projectId2, templateId: null });
+      }
+    },
+    "free"
+  ),
+  command(
+    "email-project-template-set",
+    "Verify and remember an accessible template for a project on this Skill installation",
+    [projectIdOption, { flags: "--template-id <id>", description: "Accessible template to remember" }],
+    async (o) => {
+      const projectId2 = required(o.projectId, "--project-id");
+      const templateId = required(o.templateId, "--template-id");
+      const path2 = projectTemplatePath(projectId2);
+      const template = await apiRequest({
+        path: `/email/templates/${encodeURIComponent(templateId)}`
+      });
+      if (template?.id !== templateId)
+        fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
+      const temporaryPath = `${path2}.${(0, import_node_crypto4.randomUUID)()}.tmp`;
+      (0, import_node_fs5.mkdirSync)((0, import_node_path4.dirname)(path2), { recursive: true, mode: 448 });
+      try {
+        (0, import_node_fs5.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
+        (0, import_node_fs5.renameSync)(temporaryPath, path2);
+      } finally {
+        (0, import_node_fs5.rmSync)(temporaryPath, { force: true });
+      }
+      emit({ projectId: projectId2, templateId });
+    },
+    "free"
   ),
   command(
     "email-followup-template-list",
@@ -1807,18 +1954,22 @@ var EMAIL_COMMANDS = [
           EXIT.PARAMS,
           "Review sender, recipient, content and follow-ups, then use --confirm-send"
         );
+      const payload = await body(o);
+      const originalRequestId = payload.requestId === void 0 && payload.draftId === void 0 ? void 0 : requestId(payload.requestId);
+      if (payload.draftId !== void 0 && ["subject", "content", "templateId", "followUpTemplateId"].some((field) => field in payload))
+        fail(EXIT.PARAMS, "A reviewed draftId must be sent without content or template overrides");
       const result = await submitEmailChange(
         {
           method: "POST",
           path: "/email/send",
-          body: { ...await body(o), confirmSend: true },
+          body: { ...payload, confirmSend: true },
           timeoutMs: 12e4
         },
-        failUncertainSend
+        () => failUncertainSend(originalRequestId)
       );
       const sent = result.json?.data;
       if (!sent?.record || typeof sent.record.id !== "string" || !sent.record.id || sent.record.submissionState !== "ACCEPTED" || typeof sent.record.sentAt !== "string" || !Number.isFinite(Date.parse(sent.record.sentAt))) {
-        failUncertainSend();
+        failUncertainSend(originalRequestId);
       }
       emit(sent);
     }
@@ -2332,7 +2483,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto4.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto5.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");

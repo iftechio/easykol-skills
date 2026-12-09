@@ -7,7 +7,7 @@
 
 [English](README.md) | **简体中文**
 
-**[EasyKOL](https://app.easykol.com/skills)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
+**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉分析、视频数据与 AI 内容拆解、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
 
 专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，并以清晰的人话交付带作品证据的结果。
 
@@ -113,6 +113,9 @@
 
 打通 API 与网页端，同时守住实发安全红线（详见 [邮件 API 文档](skills/easykol/references/email.md)、[网页端邮箱工作流](skills/easykol/references/email-web.md)）：
 
+- **发前风险检测**只列出草稿触发的风险。每个账号前 10 次成功检测免费，从第 11 次起每次成功扣 0.01 任务点。
+- **达人个性化代写**结合达人最近最多 10 条作品、已有内容标签和合作需求，帮你写出有具体作品依据的开场与合作邀请。每封成功生成的邮件扣 0.05 任务点。
+- **来信分析与砍价**提取达人报价和合作条件，按你给的预算拟一封还价邮件。看过草稿后可用已绑定邮箱回复。
 - **模板与自动跟进**：通过 `/external/v1/email` 查询、创建和更新建联模板（支持 `{{nickname}}` 变量）及多阶段自动跟进序列，管理已连接发件箱、单封发送与发件记录。
 - **个性化群发与收件箱**：结合已登录的 EasyKOL 网页端完成个性化批量发信、查看发送计划进度、查询打开率/回复率统计、处理收件箱回复及完成邮箱 OAuth 授权。
 - **草稿与实发严格隔离**：“写一版看看”“后面要群发”只产出本地草稿，不改动线上模板或触发发送；真实发信、修改已排期跟进均需核验用户明确授权，发送状态不明确时绝不自动重发。

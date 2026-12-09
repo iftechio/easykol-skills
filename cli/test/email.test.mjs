@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+const requestId = "c59e656c-9211-400d-be3c-ed2f098ec987";
+const trialToken = `ekdem_${"T".repeat(43)}`;
+
 async function harness(t, response = "success", redirectTarget = "/redirected") {
   const dir = mkdtempSync(join(tmpdir(), "easykol-email-"));
   const requests = [];
@@ -17,12 +20,32 @@ async function harness(t, response = "success", redirectTarget = "/redirected") 
       path: req.url,
       body: raw ? JSON.parse(raw) : undefined,
       email: req.headers["ek-api-email"],
+      ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
     });
     if (response === "disconnect") return req.socket.destroy();
     res.setHeader("content-type", "application/json");
+    if (req.url === "/api/device-auth/code") {
+      return res.end(JSON.stringify({ statusCode: 1000, data: {
+        purpose: "email_diagnostics", deviceCode: "a".repeat(64), userCode: "ABCD-2345",
+        verificationUriComplete: "https://app.easykol.com/device-bind?user_code=ABCD-2345",
+        expiresIn: 300, interval: 5,
+      }}));
+    }
+    if (req.url === "/api/device-auth/token") {
+      return res.end(JSON.stringify({ statusCode: 1000, data: {
+        status: "approved", token: trialToken, expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }}));
+    }
     if (response === "error") {
       res.statusCode = 503;
       return res.end('{"message":"unavailable"}');
+    }
+    if (response === "request-conflict") {
+      res.statusCode = 409;
+      const data = req.url.endsWith("/check")
+        ? { code: "EMAIL_CHECK_PRICE_CHANGED", costPoints: 0.01 }
+        : { code: "EMAIL_DRAFT_SEND_EXISTS", requestId };
+      return res.end(JSON.stringify({ data }));
     }
     if (typeof response === "number" && req.url !== redirectTarget) {
       res.statusCode = response;
@@ -131,6 +154,19 @@ test("template writes preserve JSON, auth identity and encoded template ID", asy
     },
   ]);
 });
+test("the selected template is remembered across invocations for the intended project", async (t) => {
+  const h = await harness(t);
+  const choose = ["email-project-template-set", "--project-id", "spring", "--template-id"];
+  assert.equal((await h.run([...choose, "wrong-template"])).code, 6);
+  assert.equal((await h.run([...choose, "record-1"])).code, 0);
+  const get = ["email-project-template-get", "--project-id"];
+  assert.deepEqual((await h.run([...get, "spring"])).json.data, { projectId: "spring", templateId: "record-1" });
+  assert.deepEqual((await h.run([...get, "winter"])).json.data, { projectId: "winter", templateId: null });
+  assert.deepEqual(h.requests.map(({ method, path }) => [method, path]), [
+    ["GET", "/external/v1/email/templates/wrong-template"],
+    ["GET", "/external/v1/email/templates/record-1"],
+  ]);
+});
 test("actual send requires explicit flag and makes no request when absent", async (t) => {
   const h = await harness(t);
   const r = await h.run(["email-send", "--body-file", h.bodyPath]);
@@ -147,6 +183,123 @@ test("actual send requires explicit flag and makes no request when absent", asyn
   assert.equal(prefilled.code, 6);
   assert.equal(h.requests.length, 0);
 });
+
+test("checks use a free-only cap unless the user authorizes the paid rate", async (t) => {
+  const h = await harness(t);
+  const payload = { requestId, subject: "Outreach", content: "Let's collaborate", maxCostPoints: 42 };
+  const check = ["email-check", "--body-file", "-"];
+  assert.equal((await h.run(["email-check-quote"])).code, 0);
+  assert.equal((await h.run(check, JSON.stringify(payload))).code, 0);
+  assert.equal((await h.run([...check, "--confirm-spend"], JSON.stringify(payload))).code, 0);
+  assert.deepEqual(h.requests.map(({ method, path, body }) => [method, path, body]), [
+    ["GET", "/external/v1/email/check/quote", undefined],
+    ["POST", "/external/v1/email/check", { ...payload, maxCostPoints: 0 }],
+    ["POST", "/external/v1/email/check", { ...payload, maxCostPoints: 0.01 }],
+  ]);
+});
+
+test("a free account can approve the check-only flow without exposing the device token", async (t) => {
+  const h = await harness(t);
+  assert.equal((await h.run(["email-check-quote", "--free-trial"])).code, 2);
+  assert.equal(h.requests.length, 0);
+
+  const start = await h.run(["email-check-authorize"]);
+  assert.equal(start.json.data.status, "authorization_pending");
+  assert.equal(start.json.data.verificationUrl, "https://app.easykol.com/device-bind?user_code=ABCD-2345");
+  assert.equal(start.json.data.deviceCode, undefined);
+  assert.equal(h.requests[0].body.purpose, "email_diagnostics");
+
+  const poll = await h.run(["email-check-authorize-poll"]);
+  assert.equal(poll.json.data.status, "ready");
+  assert.ok(!JSON.stringify(poll.json).includes(trialToken));
+
+  const check = ["email-check", "--free-trial", "--body-file", "-"];
+  const payload = JSON.stringify({ requestId, subject: "Outreach", content: "Let's collaborate" });
+  assert.equal((await h.run([...check, "--confirm-spend"], payload)).code, 6);
+  assert.equal((await h.run(check, payload)).code, 0);
+  assert.equal((await h.run(["email-request-status", "--request-id", requestId, "--free-trial"])).code, 0);
+  assert.equal((await h.run(["email-check-quote"])).code, 0);
+  assert.deepEqual(h.requests.slice(2).map(({ path, email, authorization }) => [path, email, authorization]), [
+    ["/external/v1/email/check", undefined, `Bearer ${trialToken}`],
+    [`/external/v1/email/requests/${requestId}`, undefined, `Bearer ${trialToken}`],
+    ["/external/v1/email/check/quote", "actor@example.com", undefined],
+  ]);
+  assert.equal(h.requests[2].body.maxCostPoints, 0);
+});
+
+test("paid drafts require authorization and an ID before contacting EasyKOL", async (t) => {
+  const h = await harness(t);
+  const draft = ["email-draft", "--body-file", "-"];
+  const payload = { requestId, kolId: "creator-1", brief: "Propose a product review" };
+  const unconfirmed = await h.run(draft, JSON.stringify(payload));
+  assert.equal(unconfirmed.code, 6);
+  assert.match(unconfirmed.json.error.message, /0\.05 task points/);
+  assert.equal((await h.run([...draft, "--confirm-spend"], '{"brief":"Missing ID"}')).code, 6);
+  assert.equal(h.requests.length, 0);
+  assert.equal((await h.run([...draft, "--confirm-spend"], JSON.stringify(payload))).code, 0);
+  assert.equal(h.requests[0].path, "/external/v1/email/draft");
+  assert.deepEqual(h.requests[0].body, payload);
+});
+
+test("reply analysis and counteroffers scope requests to the selected thread", async (t) => {
+  const h = await harness(t);
+  const threadId = "record/a";
+  const payload = { requestId, currency: "USD", maxAmount: 300 };
+  assert.equal((await h.run(["email-conversation-analyze", "--id", threadId])).code, 0);
+  assert.equal((await h.run(
+    ["email-conversation-negotiate", "--id", threadId, "--body-file", "-"],
+    JSON.stringify(payload),
+  )).code, 0);
+  assert.deepEqual(h.requests.map(({ method, path, body }) => [method, path, body]), [
+    ["POST", "/external/v1/email/conversations/record%2Fa/analyze", {}],
+    ["POST", "/external/v1/email/conversations/record%2Fa/negotiate", payload],
+  ]);
+});
+
+test("lost draft response preserves the ID for lookup without a second submission", async (t) => {
+  const h = await harness(t, "disconnect");
+  const result = await h.run(
+    ["email-draft", "--body-file", "-", "--confirm-spend"],
+    JSON.stringify({ requestId, kolId: "creator-1", brief: "Propose a product review" }),
+  );
+  assert.equal(result.code, 5);
+  assert.match(result.json.action.hint, new RegExp(requestId));
+  await h.run(["email-request-status", "--request-id", requestId]);
+  assert.deepEqual(h.requests.map(({ method, path }) => [method, path]), [
+    ["POST", "/external/v1/email/draft"],
+    ["GET", `/external/v1/email/requests/${requestId}`],
+  ]);
+});
+
+test("price and duplicate-send conflicts point to quote and original receipt", async (t) => {
+  const h = await harness(t, "request-conflict");
+  const quoted = await h.run(
+    ["email-check", "--body-file", "-"],
+    JSON.stringify({ requestId, subject: "Hello", content: "Let's collaborate" }),
+  );
+  assert.equal(quoted.code, 6);
+  assert.match(quoted.json.action.hint, /email-check-quote/);
+  const duplicate = await h.run(
+    ["email-send", "--body-file", "-", "--confirm-send"],
+    JSON.stringify({ requestId: "72d9ebae-a9d3-4bbe-ac96-fff7e62b6ab6", draftId: "draft-1" }),
+  );
+  assert.equal(duplicate.code, 5);
+  assert.match(duplicate.json.action.hint, new RegExp(requestId));
+  assert.equal(h.requests.length, 2);
+});
+
+test("approved draft sends use only the draft ID and the original request ID", async (t) => {
+  const h = await harness(t);
+  const send = ["email-send", "--body-file", "-", "--confirm-send"];
+  const approved = { requestId, draftId: "draft-1", email: "recipient@example.com" };
+  assert.equal((await h.run(send, '{"draftId":"draft-1"}')).code, 6);
+  assert.equal((await h.run(send, JSON.stringify({ ...approved, content: "Different text" }))).code, 6);
+  assert.equal(h.requests.length, 0);
+  const result = await h.run(send, JSON.stringify(approved));
+  assert.equal(result.code, 0);
+  assert.deepEqual(h.requests[0].body, { ...approved, confirmSend: true });
+});
+
 test("send confirms one delivery and returns its result", async (t) => {
   const h = await harness(t);
   const r = await h.run([

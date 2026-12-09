@@ -2156,7 +2156,7 @@ var API_COMMANDS = [
   {
     name: "kol",
     summary: "Fetch a creator profile by social-media URL",
-    billing: "every 5 calls = 1 quota",
+    billing: "0.1 AI credits per 5 successful calls (charged in batches of 5)",
     options: [
       { flags: "--url <url>", description: "social media profile URL (required)" },
       {
@@ -2199,7 +2199,7 @@ var API_COMMANDS = [
       if (contentType && (await readApiCapabilities())?.shortFormMedians !== true) {
         fail(
           EXIT.PARAMS,
-          "The current API does not advertise short-form content filtering for recent posts. No paid query was submitted."
+          "The current API does not advertise content-type filtering for recent posts. No paid query was submitted."
         );
       }
       emit(await apiRequest({

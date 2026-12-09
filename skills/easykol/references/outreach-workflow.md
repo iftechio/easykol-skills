@@ -7,8 +7,9 @@ the intended account before switching between API and browser, and never change
 to a different sender or enterprise to work around missing permission.
 
 - **Find contacts, draft, preview or report:** Use [contact lookup](creator-evaluation.md#contact-lookup),
-  [EasyKOL checks and writing](email.md#check-an-email-before-sending)
-  when requested, or prepare the user's own copy. In a review
+  or [import a recipient list](email-web.md#import-a-recipient-list).
+  Use the user's own AI to write or review drafts from the available creator
+  data. In a review
   request, “发我看看” means show the draft or list. “后面要群发” describes a
   future send. Leave EasyKOL templates, mailboxes and send plans untouched.
   For status queries, read stored data. Trigger mailbox sync separately when

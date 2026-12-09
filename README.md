@@ -7,7 +7,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**).
+The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
 
 Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
 
@@ -33,7 +33,7 @@ Instead of clicking through dashboards or wiring up raw API scripts by hand, ins
   │  2. VET & ANALYZE   Creator Profiles · Recent Posts · Work-Evidence │
   │                     Review · Audience Demographics (1×/2×/6×) ·     │
   │                     Fake-Follower Audits · TikTok Cart Checks ·     │
-  │                     Video Metrics & AI Video Content Breakdown      │
+  │                     Video Metrics & Lite Audience Screening         │
   └────────────────────┬────────────────────────────────────────────────┘
                        ▼
   ┌─────────────────────────────────────────────────────────────────────┐
@@ -90,6 +90,7 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 
 - **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (distinguishing YouTube Shorts from long-form videos).
 - **Evidence-Grounded Match Reviews**: Verify what creators actually make, show, or use by citing returned post evidence — separating demonstrated fit from missing/unverified requirements.
+- Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
 - **Audience Demographics & Fake-Follower Audits**: Inspect age brackets (`under18`, `18–25`, `25–45`, `above45`), gender split, top audience countries with T1/T2/T3 tiers, and suspected fake-follower rate. Supports **1× / 2× / 6×** sample tiers, 30-day free cache reuse at the same or higher tier, standalone fake-follower reports, and async resumption by task ID.
 - **TikTok Product-Anchor Checks**: Verify whether a TikTok creator's stored recent posts contain explicit video shopping carts (`tiktok-cart`).
 
@@ -99,10 +100,9 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 - **Reverse Lookup by Email**: Find stored YouTube, TikTok, or Instagram creator accounts linked to an exact contact email (`creators-by-email`).
 - **Bulk Email Extraction**: Submit mixed-platform lists of YouTube, TikTok, and Instagram profile URLs (`emails`) to asynchronously extract contacts and receive a downloadable Excel report.
 
-### 5. Video Metrics, AI Content Analysis & Tracked Placements
+### 5. Video Metrics & Tracked Placements
 
 - **Cross-Platform Post & Video Metrics**: Fetch title, views, likes, comments, shares (and Instagram's distinct Repost metric), publish date, and author stats for **YouTube, TikTok, Instagram, Facebook, and Threads** (`video`).
-- **AI Video Content Analysis**: Analyze actual picture and audio for **TikTok and Instagram** videos (up to 20 minutes) — breaking down hooks, narrative, script, editing, visuals, music, or translating onscreen text and speech ([video analysis guide](skills/easykol/references/video-analysis.md)).
 - **Free Tracked Placement Reads**: Query your already-tracked campaign videos by placement tag, platform, creator name, or date range and inspect historical performance trends at **0 credits** ([tracked videos guide](skills/easykol/references/tracked-videos.md)).
 
 ### 6. Favorites, Sharing, Excel Export & Feishu Bitable Automation
@@ -114,9 +114,8 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 
 Manage end-to-end creator outreach with strict authorization boundaries ([API email guide](skills/easykol/references/email.md), [web mailbox guide](skills/easykol/references/email-web.md)):
 
-- **Pre-send Email Check** lists the risks found in your draft. Each account gets 10 free successful checks, followed by 0.01 task points per successful check.
-- **Personalized Writing** uses up to 10 recent posts, available creator content tags and your brief to draft a relevant opening and a clear invitation. A successful draft costs 0.05 task points.
-- **Reply Analysis and Negotiation** summarizes the creator’s quote and terms and prepares a counteroffer within the budget you set. Review the draft and send it from your connected mailbox.
+- **Import recipients** from a spreadsheet or email list into the web Batch Send table. See [supported columns and import steps](skills/easykol/references/email-web.md#import-a-recipient-list).
+- **Analyze and write with your own AI**. Use the creator data, sending records and synced replies from EasyKOL to prepare outreach or review responses in your own AI tool.
 - **Templates & Follow-Up Sequences**: Read, create, and update outreach templates (`{{nickname}}`) and multi-stage automated follow-up schedules via `/external/v1/email`.
 - **Senders, Bulk Delivery & Inbox**: Manage connected mailboxes, send single emails, inspect delivery records, and operate EasyKOL web workflows for personalized bulk sending, send-plan tracking, open/reply analytics, inbox handling, and OAuth authorization.
 - **Draft vs. Send Separation**: Drafting, reviewing, or previewing copy never modifies live templates or sends mail. Real sends and schedule changes require verified user authorization, and uncertain sends are never auto-retried.
@@ -170,11 +169,11 @@ Draft a 3-step outreach sequence for our creator shortlist and show me a preview
 | Native Crawler Hub (`keyword` / `hashtag` / `bgm` / network) | Keyword | Keyword, Hashtag, BGM, Following, Followers | Keyword, Hashtag, Following, Followers, Tagged, Recommended | — |
 | Hashtag Expansion & Background Full Discovery | Full Keyword | ✅ | ✅ | — |
 | Creator Profile & Recent Posts (`kol` / `creator-recent-posts`) | ✅ | ✅ | ✅ | — |
+| [Lite Audience screening](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — |
 | Audience Demographics & Fake-Follower Audit | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — |
 | TikTok Shop & Post-Level Video Cart Checks | — | ✅ | — | — |
 | Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | — |
 | Video / Post Metrics (`video`) | ✅ | ✅ | ✅ | ✅ |
-| AI Video Content Analysis (`video-analysis`) | — | ✅ | ✅ | — |
 | Tracked Placement Reads & Trends (`tracked-videos*`) | ✅ | ✅ | ✅ | — |
 | Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | — |
 
@@ -260,10 +259,11 @@ EasyKOL Skills bills against your standard EasyKOL membership credits — the sa
 
 | Category | Cost | Operations |
 |----------|------|------------|
-| **Always Free** | **0 credits** | `doctor`, `auth`, `quota`, `schema`, `exit-codes`, `parse-v2` (search prep & quote), `task` (stored pages), `search-export`, `favorites-*` (projects, sharing, Excel export), `tracked-videos`, `tracked-video-trends`, crawler quotes/status/results, `audience-result`, `fake-followers-result`, `video-analysis-result`, eligible 30-day cached reports |
+| **Always Free** | **0 credits** | `doctor`, `auth`, `quota`, `schema`, `exit-codes`, `parse-v2` (search prep & quote), `task` (stored pages), `search-export`, `favorites-*` (projects, sharing, Excel export), `tracked-videos`, `tracked-video-trends`, crawler quotes/status/results, `audience-result`, `fake-followers-result`, eligible 30-day cached reports |
 | **Search & Crawlers** | **Live server quote** | `search-v2`, `search-next`, `source-discovery-submit`, `hashtag-discovery-submit`, `full-discovery-submit` (zero-result search batches refund at settlement) |
 | **Creator & Video Lookups** | **0.1 AI credits** | `kol` (per 5 calls), `video` (per 5 calls), `emails` (per 5 URLs, rounded up), `creator-recent-posts` (per query), `tiktok-cart` (per query), `creators-by-email` (per returned creator; 0 matches free) |
-| **Deep AI & Audits** | **0.5 – 6 AI credits** | `video-analysis` (**0.5**), `similar` (**1**), `fake-followers` (**2**), `audience` (**1 / 2 / 6** for 1× / 2× / 6× tiers; default 2×) |
+| **Audience & Lookalikes** | **1 – 6 AI credits** | `similar` (**1**), `fake-followers` (**2**), `audience` (**1 / 2 / 6** for 1× / 2× / 6× tiers; default 2×) |
+| **Lite Audience** | **Live quote** | When billing is enabled, a successful new result costs **0.1 AI credits**. Ten cost **1 credit**. Preview, cache hits, failures and existing results and exports are free. |
 
 See [`skills/easykol/references/quota-heuristics.md`](skills/easykol/references/quota-heuristics.md) for complete billing rules.
 

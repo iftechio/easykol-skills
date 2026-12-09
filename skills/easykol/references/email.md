@@ -6,7 +6,7 @@ means unavailable endpoint or inaccessible template; distinguish only when verif
 Use the configured API key and email. For web-only actions or a verified API
 availability issue, use the [email web workflow](email-web.md) under the intended
 account. Keep credentials out of prompts, logs and output.
-Apply the [email action scope](../SKILL.md#easykol-email-outreach) to both API
+Apply the [email action scope](outreach-workflow.md) to both API
 and web operations. Pass a confirmation flag only for the user-authorized
 action after verifying its scope. The API helper stops on redirects for email
 writes. If a change returns a redirect, check the current state before another

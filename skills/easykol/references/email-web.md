@@ -8,7 +8,7 @@ different handling from an empty result. Let the user complete OAuth or other
 browser-owned authorization when required. Keep mailbox credentials, message
 content and recipient details private.
 
-Apply the [email action scope](../SKILL.md#easykol-email-outreach) before using
+Apply the [email action scope](outreach-workflow.md) before using
 web controls. In particular, these actions have live effects:
 
 - **发送测试邮件 / Send a test email** and the send button in the template's

@@ -90,7 +90,9 @@ the original task or batch. Avoid automatically submitting another paid task.
 3. **Deliver clickable creator profiles.** For each creator surfaced from a
    query, link the creator's platform profile in chat or on that creator's row
    in the delivered list. Prefer the returned `profileUrl`. Keep the direct
-   profile link alongside work evidence and any EasyKOL shortlist link.
+   profile link alongside work evidence. For EasyKOL searches, also deliver the
+   [native search history link](references/search-workflow.md#native-search-history-links)
+   for each result batch so the user can open the standard results page.
 4. **Contact.** Use a profile's existing email for a single creator, or quote
    bulk email extraction for a list. Import an existing recipient list in the
    web batch form. Let the user's AI draft individualized outreach from

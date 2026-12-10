@@ -144,6 +144,35 @@ For Excel, use `search-export --task-id <id> --output <path>`. Add
 Creator emails are omitted by default. Use `--include-emails` when requested.
 See [search results and export filters](search-filters.md#result-and-export-filters).
 
+### Native search history links
+
+For every delivered EasyKOL web-search batch, lead with the signed-in EasyKOL
+results link for that exact task. Use the same results route as the website's
+search history. Include one link per task when several tasks contributed to the
+list. Keep direct creator profile links in the individual rows.
+
+Build `https://app.easykol.com/search/webSearch` with URL-encoded query parameters:
+`projectId`, `taskId`, `history=1`, `platform`, `status`, `fromMode`,
+and `webSearchBeta=1`. Use the task's actual project, ID, and platform.
+Follow the website history settings: Beta uses `fromMode=intelligent`, Fast
+and Standard use `fromMode=intelligent-legacy`, Tag uses `fromMode=tags`,
+and Keyword uses `fromMode=keyword`. Use `status=pending` for these modes
+without visual screening and `status=favorite` for visual-screened Beta.
+Here `status` selects the results tab, so a completed task can use `pending`.
+
+Use a native link or project ID returned by the service or confirmed in the
+signed-in account's search history. In API V2 rounds on deployments using virtual
+round projects, searches in the same round share a project. Reuse a verified
+project from that round when the task belongs to the same owner and the task
+read confirms the round and platform. When the deployment contract and the
+authenticated owner's user ID are verified, the round project ID is
+`__external_api_v2__:<ownerUserId>:<first 24 hex characters of SHA-256("external-round-v1:" + searchRoundId)>`.
+Some API responses omit the project and owner IDs. Resolve them from the
+signed-in web history when needed. If the project cannot be verified, explain
+that the native link is unavailable and still give the task ID and creator
+profile links. A round ID, local report, or admin preview URL cannot serve as
+the native results link.
+
 ### Budget Control
 
 The API helper reserves the **server quote**, not the number of displayed rows. One task

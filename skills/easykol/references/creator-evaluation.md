@@ -16,6 +16,9 @@ you tell me about this creator?"
 When present, `medianPlayCount` and `medianLikeCount` summarize up to 10 recent
 non-pinned posts. Use the corresponding sample counts and retain missing values.
 
+For the full backend HTTP and `statusCode` error list of `GET /external/v1/kol`,
+see [`GET /external/v1/kol` error codes](error-codes.md#get-externalv1kol-error-codes).
+
 ### Audience Analysis
 
 Use the user's requested sample tier, or default to 2× without asking them to

@@ -72,18 +72,35 @@ See [round recovery and spending](search-modes.md#search-rounds).
    missing platform once. Put all target countries in one `--regions` list; omit
    filters the user did not specify rather than inventing thresholds. Consumer
    target age/gender belongs to Beta `--product` / `--audience`, not creator filters.
-3. Submit one `search-v2` by default. In tag or keyword mode, pass the exact lists
-   requested and skip AI rewriting. The API helper obtains a free mode-specific preparation
-   and quote before the paid request. `parse-v2` is optional for showing / editing the
-   plan, not a required user confirmation stage. The user's existing authorization
-   applies to all necessary steps within their stated scope and budget.
+3. For a new Fast or Standard query, run free `parse-v2` for the selected mode and
+   platform. Present the suggested keywords and canonical tags as separate lists
+   with the batch quote. Let the user choose, edit, or decline either list.
+   Wait for their selection before submitting a paid search unless they already
+   provided the final lists or explicitly asked the AI to choose. A search
+   brief or budget alone does not delegate the choice. With delegation, choose
+   within scope and tell the user which lists will be used with the quote.
+   Pass the exact confirmed or delegated lists via `--keywords` and `--tags`.
+   If either list was explicitly declined, pass its flag with an empty string
+   to send an empty array. Omitting the flag permits parser-generated values.
+   Check the free preview's `parameters.keywords` and `parameters.canonicalTags`
+   against the selection before the paid call. Use one batch by default. In
+   explicit tag or keyword mode, pass the requested lists unchanged. Continue
+   in the same round without asking again when a batch inherits the same
+   approved lists. For a new or changed Fast or Standard list, use the same
+   selection rule within that round.
 4. Keep the returned `searchRoundId`, `taskId` and `idempotencyKey`. `search-v2` waits for readable
    results by default; `--no-wait` returns immediately. A timeout is not a failed
    search. Resume `task --task-id <id>` for free; if submission outcome is uncertain,
    recover `search-v2 --idempotency-key <original-key>` from the saved local journal.
    Never start a replacement paid search because polling timed out.
 5. Present up to the requested number from the readable results and deduplicate by
-   `kolId` / URL. Compare required filters with `effectiveParameters` and verify
+   `kolId` / URL. For each creator delivered, render their name or handle as a
+   direct link to the returned `profileUrl` in chat and include a clickable
+   profile link in the delivered table or export. A task link and a work link
+   serve different purposes. If a result has no profile URL, use a platform
+   profile URL only when its exact handle or channel ID is available and
+   unambiguous. Otherwise mark the profile link unavailable and give the
+   returned identifier. Compare required filters with `effectiveParameters` and verify
    supported hard conditions against returned fields. Keep missing or unapplied
    filters, missing metrics, `screening=unverified` and unsupported requirements
    marked as unverified. Describe

@@ -62,24 +62,38 @@ the original task or batch. Avoid automatically submitting another paid task.
 ## Search, assess and hand off
 
 1. **Search.** Capture the platforms, creator location, factual content fit and
-   hard filters. Preview the search and its quote, submit the requested batch,
-   then keep the task ID. Read saved pages with `task` and use `search-next`
+   hard filters. For Fast and Standard, use the free preview and get the user's
+   keyword and tag selection before submitting a paid search, unless the user
+   already supplied the final lists or explicitly delegated selection. See the
+   [search workflow](references/search-workflow.md). Quote the selected search
+   before submission and keep the task ID. Read saved pages with `task` and use `search-next`
    only to create a new batch when needed. Keep the project ID for owned
    website tasks.
-2. **Assess.** Use profile fields for account context and cite recent work for
-   content claims. Keep creator location distinct from audience geography.
+2. **Assess from the search results first.** Beta, Standard and Fast already
+   use AI to judge relevance. Beta and Standard refresh creator data during
+   search. Fast can return stored data first while refreshing in the background.
+   Use the latest available task data and its `metricsUpdatedAt`. A row marked
+   `screening=unverified` does not trigger a paid lookup on its own. Follow the
+   [evidence review](references/creator-match-review.md) before querying any
+   extra data. Skip blanket re-screening and per-creator paid lookups. Use
+   profile fields for account context and cite recent work for content claims.
+   Keep creator location distinct from audience geography.
    For TikTok, Instagram and YouTube audience fit, Lite screening provides triage and sampling
    evidence. Use a full report for deeper demographic or fake-follower
    review. Mark missing evidence and preserve null metrics.
-3. **Contact.** Use a profile's existing email for a single creator, or quote
+3. **Deliver clickable creator profiles.** For each creator surfaced from a
+   query, link the creator's platform profile in chat or on that creator's row
+   in the delivered list. Prefer the returned `profileUrl`. Keep the direct
+   profile link alongside work evidence and any EasyKOL shortlist link.
+4. **Contact.** Use a profile's existing email for a single creator, or quote
    bulk email extraction for a list. Import an existing recipient list in the
    web batch form. Let the user's AI draft individualized outreach from
    verifiable details in the data, then review the copy before sending.
-4. **Review and send.** Drafts and reports are read or preparation tasks. For a
+5. **Review and send.** Drafts and reports are read or preparation tasks. For a
    real send or schedule, verify authorization for the sender, recipients,
    CC/BCC, content, timing and follow-ups. Use the web batch queue for groups.
    Check persisted records after an ambiguous submission before any resend.
-5. **Monitor.** Use sent records for queue, delivery attempts and reply flags,
+6. **Monitor.** Use sent records for queue, delivery attempts and reply flags,
    and use the inbox for synced replies. Distinguish recorded opens from
    human reading and record the last sync when reporting reply coverage.
 

@@ -1,5 +1,7 @@
 # Existing tracked video and post data
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Use these operations when asked about videos, posts or placements the account already tracks in EasyKOL. Both operations cost 0 AI credits, including at zero balance.
 
 1. Run `tracked-videos`. For a specific placement tag, pass its name with `--tag-name <text>`. The API matches the full name after case and whitespace normalization within the caller's visible personal and enterprise tags. Same-name visible tags both match. If a tag lookup returns zero, report that there are no visible matching placements and keep the filter in place. Combine with `--platform`, `--blogger-name`, `--start-date`, or `--end-date` when requested. The dates filter publication dates (inclusive, UTC), and `--page` and `--page-size` support pagination. Use `total` and `totalPages` to distinguish the current page from the whole result.

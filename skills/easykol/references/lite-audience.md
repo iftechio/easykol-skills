@@ -1,5 +1,7 @@
 # Lite Audience screening
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Use the independent [Lite Audience page](https://app.easykol.com/audience?view=liteAudience)
 when the user asks for 轻度受众分析, 超轻度受众分析, or the 0.1-credit
 batch screen. The full audience report has its own 1× / 2× / 6× tiers and

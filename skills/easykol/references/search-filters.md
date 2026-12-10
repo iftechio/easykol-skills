@@ -1,5 +1,7 @@
 # Search Filters
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Parameters for `node "{baseDir}/scripts/api.cjs" parse-v2`, `node "{baseDir}/scripts/api.cjs" more-words`, and `node "{baseDir}/scripts/api.cjs" search-v2`. Confirm
 the live set with `node "{baseDir}/scripts/api.cjs" schema <cmd>`.
 

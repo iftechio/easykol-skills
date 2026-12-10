@@ -1,5 +1,7 @@
 # Set up creator metric backfill in Feishu Bitable
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Create a workflow once in the user's Bitable. Feishu then calls EasyKOL on creator URL edits and writes available metrics to the same row if its current URL still matches. Codex performs setup with the official Feishu CLI under the user's identity.
 
 ## First-time authorization

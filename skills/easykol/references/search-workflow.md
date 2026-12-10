@@ -1,5 +1,7 @@
 # Creator discovery and search results
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Turn a natural-language request into a shortlist of relevant creators.
 
 When the user specifies a native platform source or asks for background full

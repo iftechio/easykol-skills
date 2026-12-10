@@ -1,5 +1,7 @@
 # Creator profiles, audience, contacts and video
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Help the user decide whether a creator is worth pursuing. For an assessment of
 their work, follow the [creator match review](creator-match-review.md).
 

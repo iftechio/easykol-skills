@@ -339,7 +339,7 @@ npm run test:skill
 
 Commit the regenerated `skills/easykol/scripts/api.cjs` alongside source changes (CI verifies that the committed bundle matches source). End users installing only the Skill do not need any of these development dependencies.
 
-For manual CLI usage and REST endpoint details, see [`cli/README.md`](cli/README.md) and [`docs/api.md`](docs/api.md).
+For manual CLI usage and REST endpoint details, see [`cli/README.md`](cli/README.md) and [`docs/api.md`](docs/api.md). See the [HTTP and business status codes](skills/easykol/references/error-codes.md#external-api-response-status-codes) for response handling.
 
 ---
 

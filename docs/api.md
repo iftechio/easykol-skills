@@ -87,8 +87,7 @@ The API charges 0.1 AI credits per 5 successful queries, or 1 AI credit per 50.
 The web app's video refresh and AI content analysis use their own rates.
 `shareCount` contains the platform's share count when available. For Instagram,
 this is the paper-plane share metric. `repostCount` contains Instagram's distinct
-double-arrow Repost metric when available. Both Instagram fields are sourced
-from the v3 post-detail response; v5 values are not used. TikTok generally
+double-arrow Repost metric when available. TikTok generally
 provides `shareCount`; the current YouTube details contract provides neither
 metric. For either field, `null` means unavailable from the upstream response,
 not zero.
@@ -155,7 +154,7 @@ whether to make another paid request.
 Every request requires two headers:
 
 ```
-ek-api-key: ek_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+ek-api-key: <your-api-key>
 ek-api-email: you@example.com
 ```
 
@@ -166,7 +165,11 @@ Generate your API Key at [app.easykol.com/settings/quotaQuery](https://app.easyk
 
 ## Response Format
 
-All endpoints return the same envelope:
+Successful JSON responses generally use HTTP `200` and business code `1000`.
+Check the HTTP status first, then use the JSON business code for details.
+V2 search export returns HTTP `200` with an XLSX workbook. External email
+template creation uses HTTP `201` with `1000`. An asynchronous task can fail
+while its status endpoint returns HTTP `200`. Read `data.status` to track it.
 
 **Success**
 ```json
@@ -174,7 +177,7 @@ All endpoints return the same envelope:
   "statusCode": 1000,
   "error": null,
   "message": "Request was successful",
-  "data": { ... }
+  "data": {}
 }
 ```
 
@@ -183,19 +186,27 @@ All endpoints return the same envelope:
 {
   "statusCode": 1450,
   "error": "VALIDATION_ERROR",
-  "message": "body/platform must be one of TIKTOK, YOUTUBE, INSTAGRAM",
+  "message": "Request validation failed",
   "data": null
 }
 ```
 
-| statusCode | Meaning |
-|-----------|---------|
-| 1000 | Success |
-| 1401 | Unauthenticated — missing or invalid key / email |
-| 1403 | Forbidden — quota exhausted or key inactive |
-| 1429 | Rate limited |
-| 1450 | Validation error — bad request parameters |
-| other | Internal server error |
+| HTTP | Common business code | Meaning |
+| --- | --- | --- |
+| 200 | `1000` for JSON | Request succeeded. |
+| 201 | `1000` | External email template created. |
+| 400 | `1400`, `1450` | Invalid input or request validation failed. |
+| 401 | `1401` | Authentication failed. |
+| 403 | `1403` or an account/credit-specific code | Access, account or quota prevented the request. |
+| 404 | `1404` or a resource-specific code such as `3401` | The resource is missing or inaccessible. |
+| 409 | `1409` | The request conflicts with an existing submission or task state. |
+| 429 | `1429` or `1500` in a generic rate-limit response | Rate limited. Follow `Retry-After` when present. |
+| 500 | `1500` for a generic failure | The service could not complete the request. |
+| 503 | `1503` when returned by the application | Temporarily unavailable. |
+| 502, 504 | May be absent | Gateway failure. |
+
+See the [shared status and recovery reference](../skills/easykol/references/error-codes.md#external-api-response-status-codes)
+for retry guidance and endpoint details.
 
 ---
 
@@ -391,7 +402,7 @@ Executes the KOL search and returns a list of matching creators.
     {
       "nickname": "Jane Smith",
       "username": "janesmith",
-      "profileUrl": "https://www.instagram.com/janesmith",
+      "profileUrl": "https://example.com/creator-profile",
       "followerCount": 520000,
       "averagePlayCount": null,
       "averageLikeCount": 8400,
@@ -519,7 +530,7 @@ Poll a KOL search task. When `status=COMPLETED`, returns `total` and `data`. Pol
     {
       "nickname": "Fitness Creator",
       "username": "fitnesscreator",
-      "profileUrl": "https://www.youtube.com/@fitnesscreator",
+      "profileUrl": "https://example.com/creator-profile",
       "followerCount": 250000,
       "averagePlayCount": 52000,
       "averageLikeCount": null,
@@ -543,13 +554,12 @@ Poll a KOL search task. When `status=COMPLETED`, returns `total` and `data`. Pol
 
 ## Error Handling
 
-| Scenario | HTTP | statusCode | Action |
-|----------|------|-----------|--------|
-| Missing / wrong key or email | 401 | 1401 | Fix request headers |
-| Quota exhausted | 403 | 1403 | Top up at app.easykol.com |
-| Invalid parameter | 400 | 1450 | Check `sentence` and `platform` |
-| Rate limited | 429 | 1429 | Back off and retry |
-| Server error | 500 | — | Retry reads after a short delay. For writes, first check the existing task or outcome. |
+Use the [response status table](../skills/easykol/references/error-codes.md#external-api-response-status-codes)
+for authentication, quota, conflicts, rate limits and service failures. For
+`GET /external/v1/kol`, see its [endpoint status table](../skills/easykol/references/error-codes.md#get-externalv1kol-error-codes).
+Read a failed write's original task or receipt before retrying. Use the same key
+and input for operations that support exact replay. Share an optional `traceId`
+and the status codes with support. Redact credentials and private payloads.
 
 ---
 

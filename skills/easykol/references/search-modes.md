@@ -1,5 +1,7 @@
 # Intelligent Search V2
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 The bundled script uses the external V2 backend. It includes fast, standard,
 beta, tag and keyword. Each option requires a compatible API deployment.
 

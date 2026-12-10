@@ -1,5 +1,7 @@
 # AI video content analysis
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Use the plugin-equivalent video analysis for TikTok and Instagram videos up to
 20 minutes. The backend analyzes the video itself, including picture and audio.
 For views, likes and other metrics, use `video`. For saved placement history, use

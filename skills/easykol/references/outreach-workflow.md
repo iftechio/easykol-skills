@@ -1,5 +1,7 @@
 # Outreach, sending and reply handling
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Use the [email API workflow](email.md) for API-backed work and the
 [email web workflow](email-web.md) for bulk sending, reporting, inbox,
 and other web-only actions. Prefer the requested route when supported. Confirm

@@ -136,5 +136,7 @@ node "{baseDir}/scripts/api.cjs" more-words --sentence "fitness creators US" --p
   --exclude "home workouts,home fitness"
 ```
 
-Use `parse-v2` output (`canonicalTags`, `keywords`) to populate `--tags` and `--keywords`
-in a subsequent `search-v2` call if you want to steer the results.
+Use `parse-v2` to propose keywords and canonical tags. For Fast and Standard,
+follow the [selection workflow](search-workflow.md#search-workflow) before a
+paid call. Inspect the preview's `parameters` for the effective lists. Pass
+the chosen lists explicitly, including an empty string for a declined list.

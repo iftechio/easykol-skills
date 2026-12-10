@@ -71,6 +71,15 @@ contract and how to handle an unsupported field or missing route.
 
 ## V1 profile, video and tracking
 
+### Creator profile
+
+`GET /external/v1/kol?url=<encoded-profile-url>` resolves a creator profile URL
+on `TIKTOK`, `YOUTUBE`, `INSTAGRAM`, or `TWITTER` and returns standardized
+profile fields, contact email when available, recent post medians, and stored
+summary tags. Route rate limit is `100` requests per minute.
+See [`GET /external/v1/kol` error codes](../skills/easykol/references/error-codes.md#get-externalv1kol-error-codes)
+for the complete HTTP and business `statusCode` list.
+
 ### Video / post data
 
 `GET /video?url=<encoded-video-or-post-url>` returns a unified video object.

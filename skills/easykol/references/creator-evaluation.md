@@ -17,6 +17,9 @@ you tell me about this creator?"
 
 When present, `medianPlayCount` and `medianLikeCount` summarize up to 10 recent
 non-pinned posts. Use the corresponding sample counts and retain missing values.
+For Instagram, `kol` also populates `reelsMedianPlayCount` and `reelsMedianPlaySampleCount`
+from the Reels channel. For YouTube, pass `--content-type shorts` (or a `/shorts`
+channel URL) to populate `shortsMedianPlayCount` and `shortsMedianPlaySampleCount`.
 
 For the full backend HTTP and `statusCode` error list of `GET /external/v1/kol`,
 see [`GET /external/v1/kol` error codes](error-codes.md#get-externalv1kol-error-codes).
@@ -66,9 +69,12 @@ filter, unless the API explicitly supports that filter.
 
 ### Recent Posts by Profile URL
 
-Use `creator-recent-posts --url <profile-url>` to read the stored recent works for
+Use `creator-recent-posts --url <profile-url>` to read recent works for
 one YouTube, TikTok, or Instagram creator. The default is 20 items, with up to 60
-via `--limit`. A successful query costs 0.1 AI credits, including an empty result
+via `--limit`. Pass `--content-type shorts` (YouTube) or `--content-type reels`
+(Instagram) to fetch that short-form channel directly and return its `medianPlayCount`
+and `medianPlaySampleCount` (or `--content-type videos` to filter stored YouTube
+long-form videos). A successful query costs 0.1 AI credits, including an empty result
 for a profile found in inventory. Failed queries do not charge. Report the actual
 charge from `billing.chargedPoints`. Show the available publication dates and the
 profile snapshot update time separately. Keep missing metrics unknown and

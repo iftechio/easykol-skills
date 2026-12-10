@@ -62,6 +62,16 @@ function creatorLookupLimit(value?: string): number | undefined {
   return limit
 }
 
+function parseContentType<T extends string>(
+  value: string | undefined,
+  allowed: readonly T[],
+): T | undefined {
+  if (value === undefined) return undefined
+  const normalized = String(value).trim().toLowerCase()
+  if ((allowed as readonly string[]).includes(normalized)) return normalized as T
+  fail(EXIT.PARAMS, `--content-type must be one of ${allowed.join('|')} (got ${value})`)
+}
+
 type Platform = 'TIKTOK' | 'YOUTUBE' | 'INSTAGRAM'
 
 function normPlatform(p?: string): Platform {
@@ -94,6 +104,7 @@ const FILTER_OPTIONS: OptionDef[] = [
 type ApiCapabilities = {
   audienceDataMultipliers?: number[]
   similarVideoCart?: boolean
+  shortFormMedians?: boolean
 }
 
 async function readApiCapabilities(): Promise<ApiCapabilities | undefined> {
@@ -221,31 +232,56 @@ export const API_COMMANDS: CommandDef[] = [
   {
     name: 'kol',
     summary: 'Fetch a creator profile by social-media URL',
-    billing: 'every 5 calls = 1 quota',
+    billing: '0.1 AI credits per 5 successful calls (charged in batches of 5)',
     options: [
       { flags: '--url <url>', description: 'social media profile URL (required)' },
+      {
+        flags: '--content-type <type>',
+        description: 'short-form channel metrics: shorts (YouTube) | reels (Instagram)',
+      },
     ],
     async run(opts) {
       const url = required<string>(opts.url, '--url')
-      const data = await apiRequest({ path: '/kol', query: { url } })
+      const contentType = parseContentType(opts.contentType, ['shorts', 'reels'] as const)
+      if (contentType && (await readApiCapabilities())?.shortFormMedians !== true) {
+        fail(
+          EXIT.PARAMS,
+          'The current API does not advertise short-form median metrics. No profile lookup was submitted.',
+        )
+      }
+      const data = await apiRequest({
+        path: '/kol',
+        query: contentType ? { url, contentType } : { url },
+      })
       emit(data)
     },
   },
   {
     name: 'creator-recent-posts',
-    summary: 'List recent posts stored for one YouTube, TikTok or Instagram creator profile',
+    summary: 'List recent posts or live Shorts/Reels for one YouTube, TikTok or Instagram creator profile',
     billing: '0.1 AI credits per successful query; failed queries do not charge',
     options: [
       { flags: '--url <url>', description: 'creator profile URL (required)' },
       { flags: '--limit <n>', description: 'maximum results, 1–60 (default 20)' },
+      {
+        flags: '--content-type <type>',
+        description: 'content channel filter: videos | shorts (YouTube) | reels (Instagram)',
+      },
     ],
     async run(opts) {
       const url = required<string>(opts.url, '--url')
       const limit = creatorLookupLimit(opts.limit)
+      const contentType = parseContentType(opts.contentType, ['videos', 'shorts', 'reels'] as const)
+      if (contentType && (await readApiCapabilities())?.shortFormMedians !== true) {
+        fail(
+          EXIT.PARAMS,
+          'The current API does not advertise content-type filtering for recent posts. No paid query was submitted.',
+        )
+      }
       emit(await apiRequest({
         method: 'POST',
         path: '/creators/recent-posts',
-        body: { url, limit },
+        body: { url, limit, ...(contentType ? { contentType } : {}) },
         timeoutMs: 45_000,
       }))
     },

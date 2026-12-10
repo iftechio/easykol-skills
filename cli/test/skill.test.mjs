@@ -196,3 +196,86 @@ test('video analysis prints the recovery ID and can read the report after a lost
   assert.deepEqual(JSON.parse(normal.stdout).data, { ...report, pricePoints: 0.5 })
   assert.deepEqual(requests.map((req) => req.method), ['POST', 'GET'])
 })
+
+test('kol and creator-recent-posts forward valid --content-type, check capabilities, and reject invalid values', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-shortform-medians-'))
+  const requests = []
+  let shortFormMedians = true
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push({ method: req.method, path: req.url, body: body ? JSON.parse(body) : undefined })
+    res.setHeader('content-type', 'application/json')
+    if (req.url === '/external/v1/quota') {
+      res.end(JSON.stringify({ data: { capabilities: shortFormMedians ? { shortFormMedians: true } : {} } }))
+      return
+    }
+    res.end(JSON.stringify({ data: { ok: true } }))
+  })
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'caller@example.com' }))
+  const entry = fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const execute = promisify(execFile)
+  const run = (args) => execute(process.execPath, [entry, ...args], {
+    env: { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: base },
+  })
+
+  await run(['kol', '--url', 'https://www.youtube.com/@example', '--content-type', 'SHORTS'])
+  await run(['kol', '--url', 'https://www.instagram.com/example', '--content-type', 'reels'])
+  await run(['creator-recent-posts', '--url', 'https://www.youtube.com/@example', '--content-type', 'shorts'])
+  await run(['creator-recent-posts', '--url', 'https://www.instagram.com/example', '--content-type', 'reels'])
+  await run(['creator-recent-posts', '--url', 'https://www.youtube.com/@example', '--content-type', 'videos'])
+
+  await assert.rejects(run(['kol', '--url', 'https://www.youtube.com/@example', '--content-type', 'videos']), { code: 6 })
+  await assert.rejects(run(['creator-recent-posts', '--url', 'https://www.youtube.com/@example', '--content-type', 'stories']), { code: 6 })
+
+  assert.deepEqual(
+    requests.filter((r) => r.path !== '/external/v1/quota'),
+    [
+      {
+        method: 'GET',
+        path: '/external/v1/kol?url=https%3A%2F%2Fwww.youtube.com%2F%40example&contentType=shorts',
+        body: undefined,
+      },
+      {
+        method: 'GET',
+        path: '/external/v1/kol?url=https%3A%2F%2Fwww.instagram.com%2Fexample&contentType=reels',
+        body: undefined,
+      },
+      {
+        method: 'POST',
+        path: '/external/v1/creators/recent-posts',
+        body: { url: 'https://www.youtube.com/@example', contentType: 'shorts' },
+      },
+      {
+        method: 'POST',
+        path: '/external/v1/creators/recent-posts',
+        body: { url: 'https://www.instagram.com/example', contentType: 'reels' },
+      },
+      {
+        method: 'POST',
+        path: '/external/v1/creators/recent-posts',
+        body: { url: 'https://www.youtube.com/@example', contentType: 'videos' },
+      },
+    ],
+  )
+
+  requests.length = 0
+  shortFormMedians = false
+  await assert.rejects(run(['kol', '--url', 'https://www.youtube.com/@example', '--content-type', 'shorts']), { code: 6 })
+  await assert.rejects(run(['creator-recent-posts', '--url', 'https://www.instagram.com/example', '--content-type', 'reels']), { code: 6 })
+  await assert.rejects(
+    run(['creator-recent-posts', '--url', 'https://www.youtube.com/@example', '--content-type', 'videos']),
+    (err) => err?.code === 6 && /does not advertise content-type filtering/i.test(`${err?.stdout ?? ''}${err?.stderr ?? ''}`),
+  )
+  assert.deepEqual(requests, [
+    { method: 'GET', path: '/external/v1/quota', body: undefined },
+    { method: 'GET', path: '/external/v1/quota', body: undefined },
+    { method: 'GET', path: '/external/v1/quota', body: undefined },
+  ])
+})

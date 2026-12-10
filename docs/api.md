@@ -118,13 +118,30 @@ Both endpoints require the account email and a personal API key, which you can g
 
 Unknown metric values are `null`. These queries read stored data without refreshing a post or creating a tracking task.
 
+### Creator profile
+
+`GET /external/v1/kol?url=<encoded-profile-url>&contentType=shorts|reels` returns
+creator profile details plus `medianPlayCount`, `medianLikeCount`,
+`medianPlaySampleCount`, `medianLikeSampleCount`, `shortsMedianPlayCount`,
+`shortsMedianPlaySampleCount`, `reelsMedianPlayCount`, and
+`reelsMedianPlaySampleCount`.
+
+- The API charges **0.1 AI credits per 5 successful calls** (1 AI credit per 50
+  calls, charged in batches of 5; failed calls do not charge). Unlike the creator
+  inventory lookup endpoints below, responses do not include a per-call `billing`
+  object.
+- `contentType` is optional (`shorts` for YouTube, `reels` for Instagram).
+- Instagram profiles always populate the Reels median fields; YouTube profiles
+  populate the Shorts median fields when `contentType=shorts` or a `/shorts`
+  channel URL is supplied (and exclude Shorts from the long-form `medianPlayCount`
+  / `medianLikeCount`).
+
 ## Creator inventory lookups
 
 The full paths below use the same authentication headers as the other API operations.
 
 | Method and full path | Input | Billing |
 |---|---|---|
-| `GET /external/v1/kol?url=...&contentType=shorts\|reels` | Query `url` and optional `contentType` (`shorts` for YouTube, `reels` for Instagram) | 1 quota per 5 calls |
 | `POST /external/v1/creators/recent-posts` | JSON body with one YouTube, TikTok, or Instagram profile `url`, optional `limit`, and optional `contentType` (`videos` \| `shorts` \| `reels`) | 0.1 AI credits per successful query. Failed queries do not charge. |
 | `POST /external/v1/creators/by-email` | JSON body with one complete `email` and optional `limit` | 0.1 AI credits per returned creator. Zero matches are free. |
 
@@ -134,24 +151,19 @@ Both include a `billing` object with `unit` (`AI_CREDIT`), `basis`
 (`per_query` or `per_creator`), `ratePoints`, `maxPoints`, and the server's
 actual `chargedPoints`. The default email lookup has a cap of 2 points.
 
-`GET /external/v1/kol` returns profile details plus `medianPlayCount`,
-`medianLikeCount`, `medianPlaySampleCount`, `medianLikeSampleCount`,
-`shortsMedianPlayCount`, `shortsMedianPlaySampleCount`, `reelsMedianPlayCount`,
-and `reelsMedianPlaySampleCount`. Instagram profiles always populate the Reels
-median fields; YouTube profiles populate the Shorts median fields when
-`contentType=shorts` or a `/shorts` channel URL is supplied.
-
 Recent posts returns `platform`, `profileUrl`, `profileUpdatedAt`, and `items`
 (plus `contentType`, `medianPlayCount`, and `medianPlaySampleCount` when
 `contentType` is supplied).
 Each item includes `id`, `type`, `url`, `text`, `publishedAt`, `viewCount`,
-`likeCount` and `commentCount`. Missing values are `null`, and known publication
-dates are ordered newest first. When `contentType` is `shorts` (YouTube) or
-`reels` (Instagram), the endpoint queries that short-form channel directly.
-Without `contentType` (or with `contentType=videos` on YouTube), it reads the
-saved profile snapshot, where a profile missing from the inventory returns 404.
-An existing profile with no stored posts returns an empty array and still counts
-as a successful query. A timeout
+`likeCount` and `commentCount`. Missing or hidden values are `null` (genuine `0`
+counts are retained), and known publication dates are ordered newest first. When
+`contentType` is `shorts` (YouTube) or `reels` (Instagram), the endpoint queries
+that short-form channel live and sets `profileUpdatedAt` to the current fetch
+timestamp. Without `contentType` (or with `contentType=videos` on YouTube), it
+reads the saved profile snapshot, where `profileUpdatedAt` is the snapshot update
+time and a profile missing from the inventory returns 404.
+An existing profile or channel with no stored posts (or no Shorts/Reels) returns
+an empty array and still counts as a successful query. A timeout
 or connection loss can leave the charge outcome uncertain. Do not retry
 automatically.
 

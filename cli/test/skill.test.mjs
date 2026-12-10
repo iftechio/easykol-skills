@@ -269,7 +269,12 @@ test('kol and creator-recent-posts forward valid --content-type, check capabilit
   shortFormMedians = false
   await assert.rejects(run(['kol', '--url', 'https://www.youtube.com/@example', '--content-type', 'shorts']), { code: 6 })
   await assert.rejects(run(['creator-recent-posts', '--url', 'https://www.instagram.com/example', '--content-type', 'reels']), { code: 6 })
+  await assert.rejects(
+    run(['creator-recent-posts', '--url', 'https://www.youtube.com/@example', '--content-type', 'videos']),
+    (err) => err?.code === 6 && /does not advertise content-type filtering/i.test(`${err?.stdout ?? ''}${err?.stderr ?? ''}`),
+  )
   assert.deepEqual(requests, [
+    { method: 'GET', path: '/external/v1/quota', body: undefined },
     { method: 'GET', path: '/external/v1/quota', body: undefined },
     { method: 'GET', path: '/external/v1/quota', body: undefined },
   ])

@@ -26,7 +26,8 @@ links and short redirect URLs need a supported profile URL instead.
 
 - Pass `--content-type shorts` (YouTube) or `--content-type reels` (Instagram)
   to fetch the live short-form channel directly and return `contentType`,
-  `medianPlayCount`, and `medianPlaySampleCount` alongside `items`.
+  `medianPlayCount`, and `medianPlaySampleCount` alongside `items`. In this live
+  mode, `profileUpdatedAt` is the current live fetch timestamp.
 - Pass `--content-type videos` (YouTube) to filter stored long-form videos and
   return their `medianPlayCount` and `medianPlaySampleCount`.
 - Without `--content-type`, `items` contains stored posts ordered by known
@@ -34,13 +35,15 @@ links and short redirect URLs need a supported profile URL instead.
   profile record's update time.
 - Each item has a platform post ID, content type, post link when available,
   title or caption, publication date, and available views, likes and comments.
-  A missing field is `null`; zero is retained when provided by the inventory.
-- The result is a bounded inventory sample. `truncated` means there were more
-  usable stored rows than the requested limit. This call creates no tracking
-  records or refresh jobs.
+  A missing or hidden field is `null`; explicit zero values (including `0` views)
+  are retained from both stored inventory and live Shorts/Reels responses.
+- The result is a bounded sample. `truncated` means there were more usable rows
+  than the requested limit. This call creates no tracking records or refresh jobs.
 - Each successful query costs 0.1 AI credits, regardless of the limit or number
-  of posts returned. An empty result for a stored profile counts as successful.
-  Invalid input, a missing profile, or a failed read does not charge.
+  of posts returned. An empty result for an existing stored profile—or for an
+  existing YouTube/Instagram channel with no Shorts/Reels—counts as successful
+  and is billed 0.1 AI credits. Invalid input, a missing profile, or a failed
+  read does not charge.
 
 ## Creator lookup by email
 

@@ -1,85 +1,333 @@
 # EasyKOL Skills
 
-Agent skill for **EasyKOL** — KOL / creator discovery, analysis, and outreach across
-**YouTube, TikTok, and Instagram**. Designed for agentic coding environments
-(Claude Code, Cursor, Codex). The agent reads `SKILL.md`, calls the API with the Skill's bundled script,
-and reports results — the user just describes what they want.
+[![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
+[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
+[![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#platform-support)
 
-## Install
+**English** | [简体中文](README.zh-CN.md)
 
-### Claude Code
+The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
+
+Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
+
+[What You Can Do](#what-you-can-do) · [How It Works](#how-it-works) · [Example Prompts](#example-prompts) · [Installation](#installation) · [Runtime and Credentials](#runtime-and-credentials) · [Platform Support](#platform-support) · [Credits and Safeguards](#credits-and-safeguards) · [Skill Architecture](#skill-architecture) · [Development](#development)
+
+---
+
+## How It Works
+
+Instead of clicking through dashboards or wiring up raw API scripts by hand, install the skill once and work with EasyKOL directly from your AI agent:
+
+```text
+  Describe your campaign brief in natural language
+                       │
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  1. DISCOVER        AI Search V2 (5 modes) · Lookalikes ·           │
+  │                     Native Crawler Hub · Hashtag Expansion ·        │
+  │                     Background Full Discovery · Round Dedup         │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  2. VET & ANALYZE   Creator Profiles · Recent Posts · Work-Evidence │
+  │                     Review · Audience Demographics (1×/2×/6×) ·     │
+  │                     Fake-Follower Audits · TikTok Cart Checks ·     │
+  │                     Video Metrics & Lite Audience Screening         │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  3. ORGANIZE        Favorites Projects · Shareable Snapshots ·      │
+  │     & EXTRACT       Excel Exports · Bulk Email Extraction ·         │
+  │                     Reverse Email Lookup · Feishu Bitable Backfill  │
+  └────────────────────┬────────────────────────────────────────────────┘
+                       ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  4. OUTREACH        Email Templates · Automated Follow-Up Sequences │
+  │     & TRACK         Connected Senders · Personalized Bulk Sends ·   │
+  │                     Open/Reply Stats · Free Tracked Video Trends    │
+  └─────────────────────────────────────────────────────────────────────┘
+```
+
+### Why an Agent Skill?
+
+- **Agent-First Execution**: Talk in plain language. Your agent runs API operations via the bundled script (or operates signed-in browser workflows when needed) and summarizes results cleanly — never dumping raw JSON or exposing secrets.
+- **Progressive Disclosure**: A concise [`SKILL.md`](skills/easykol/SKILL.md) routes requests to 16 focused reference guides in [`skills/easykol/references/`](skills/easykol/references/), keeping agent context lean while preserving exact rules for billing, pagination, and safety.
+- **Self-Describing Runtime**: The bundled `api.cjs` exposes `schema --all`, `schema <cmd>`, `exit-codes`, and `doctor`, so agents always verify exact parameters instead of guessing flags.
+- **Zero-Dependency Portability**: Ships a self-contained Node.js script (`scripts/api.cjs`). No global CLI install, no npm login, and no external `node_modules` required.
+
+---
+
+## What You Can Do
+
+### 1. Multi-Mode Creator Discovery & Deduplicated Search Rounds
+
+Turn any campaign brief into a vetted creator shortlist across YouTube, TikTok, and Instagram using V2 intelligent search ([search modes](skills/easykol/references/search-modes.md), [filters](skills/easykol/references/search-filters.md), [continuation rules](skills/easykol/references/pro-pagination.md)):
+
+| Mode | Best For | Pipeline Behavior | Default Batch Target |
+|------|----------|-------------------|---------------------:|
+| `fast` *(default)* | Quick shortlists and initial exploration | Stored-data recall + text relevance + background refresh | 40 |
+| `standard` | Production sourcing with strict criteria | Profile relevance + realtime refresh & hard-filter recheck | 30 |
+| `beta` | Product-fit & visual screening briefs | Product & consumer-audience fit + optional visual screening | 30 |
+| `tag` | Exact canonical tag recall | Explicit tags without AI rewriting (`historical` or `realtime`) | 40 / 30 |
+| `keyword` | Exact keyword recall | Explicit keywords without AI rewriting (`historical` or `realtime`) | 40 / 30 |
+
+- **Precision Filtering**: Filter by platform, creator region & language, follower range, average or median views/likes, recent publishing window, content taxonomy (`main-category` / `sub-category`), tone, format/scene tags, face-on-camera, contact availability, TikTok Shop presence, TikTok post-level product anchors (`--has-video-cart`), Amazon Partner status, and topic exclusions.
+- **Cross-Search Deduplication & Auto-Fill**: One `searchRoundId` tracks a campaign brief across multiple keywords, tags, angles, or modes. Specify `--target` and `--max-batches` to read free stored pages first and continue batch-by-batch without returning duplicate accounts.
+- **Lookalike Discovery**: Pass any reference creator URL to `similar` to find channels with comparable content and audience positioning.
+
+### 2. Native Crawler Hub & Background Full Discovery
+
+When you want creators pulled directly from a specific platform source rather than general search ([crawler guide](skills/easykol/references/crawlers.md)):
+
+- **Native Platform Sources**: Collect creators from Instagram (`keyword`, `hashtag`, `following`, `followers`, `tagged`, `recommended_list`), TikTok (`keyword`, `hashtag`, `bgm`/sound, `following`, `followers`), and YouTube (`keyword`).
+- **Iterative Hashtag Expansion**: Discover co-occurring hashtags around a seed TikTok or Instagram hashtag and collect creators under selected tags round by round.
+- **Background Full Discovery**: Launch high-coverage background keyword or hashtag crawls (`full-discovery-*`) with live quotes, saved task IDs, progress polling, and paged results.
+
+### 3. Creator Vetting, Audience Audits & Work-Evidence Review
+
+Evaluate whether a creator actually fits your brand before spending outreach effort ([creator lookup](skills/easykol/references/creator-lookup.md), [match review](skills/easykol/references/creator-match-review.md), [workflows](skills/easykol/references/creator-workflows.md)):
+
+- **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (distinguishing YouTube Shorts from long-form videos).
+- **Evidence-Grounded Match Reviews**: Verify what creators actually make, show, or use by citing returned post evidence — separating demonstrated fit from missing/unverified requirements.
+- Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
+- **Audience Demographics & Fake-Follower Audits**: Inspect age brackets (`under18`, `18–25`, `25–45`, `above45`), gender split, top audience countries with T1/T2/T3 tiers, and suspected fake-follower rate. Supports **1× / 2× / 6×** sample tiers, 30-day free cache reuse at the same or higher tier, standalone fake-follower reports, and async resumption by task ID.
+- **TikTok Product-Anchor Checks**: Verify whether a TikTok creator's stored recent posts contain explicit video shopping carts (`tiktok-cart`).
+
+### 4. Contact Discovery & Bulk Email Extraction
+
+- **Single-Creator Contact**: Retrieved directly alongside profile metrics via `kol`.
+- **Reverse Lookup by Email**: Find stored YouTube, TikTok, or Instagram creator accounts linked to an exact contact email (`creators-by-email`).
+- **Bulk Email Extraction**: Submit mixed-platform lists of YouTube, TikTok, and Instagram profile URLs (`emails`) to asynchronously extract contacts and receive a downloadable Excel report.
+
+### 5. Video Metrics & Tracked Placements
+
+- **Cross-Platform Post & Video Metrics**: Fetch title, views, likes, comments, shares (and Instagram's distinct Repost metric), publish date, and author stats for **YouTube, TikTok, Instagram, Facebook, and Threads** (`video`).
+- **Free Tracked Placement Reads**: Query your already-tracked campaign videos by placement tag, platform, creator name, or date range and inspect historical performance trends at **0 credits** ([tracked videos guide](skills/easykol/references/tracked-videos.md)).
+
+### 6. Favorites, Sharing, Excel Export & Feishu Bitable Automation
+
+- **Favorites & Read-Only Snapshots**: Create/rename EasyKOL projects, add or remove creators by stable ID, share workspace or public read-only snapshots, and export Excel files from search tasks (`search-export`, with optional `--include-emails`) or favorite lists (`favorites-export`).
+- **Feishu Bitable Auto-Backfill**: Let your agent configure a native Feishu Bitable automation (via the official `lark-cli` and scoped browser device approval) so pasting or updating a creator URL in a table automatically backfills follower count, median views, and metrics into that row ([Feishu workflow guide](skills/easykol/references/feishu-workflow.md)).
+
+### 7. Email Outreach & Connected Mailboxes
+
+Manage end-to-end creator outreach with strict authorization boundaries ([API email guide](skills/easykol/references/email.md), [web mailbox guide](skills/easykol/references/email-web.md)):
+
+- **Import recipients** from a spreadsheet or email list into the web Batch Send table. See [supported columns and import steps](skills/easykol/references/email-web.md#import-a-recipient-list).
+- **Analyze and write with your own AI**. Use the creator data, sending records and synced replies from EasyKOL to prepare outreach or review responses in your own AI tool.
+- **Templates & Follow-Up Sequences**: Read, create, and update outreach templates (`{{nickname}}`) and multi-stage automated follow-up schedules via `/external/v1/email`.
+- **Senders, Bulk Delivery & Inbox**: Manage connected mailboxes, send single emails, inspect delivery records, and operate EasyKOL web workflows for personalized bulk sending, send-plan tracking, open/reply analytics, inbox handling, and OAuth authorization.
+- **Draft vs. Send Separation**: Drafting, reviewing, or previewing copy never modifies live templates or sends mail. Real sends and schedule changes require verified user authorization, and uncertain sends are never auto-retried.
+
+---
+
+## Example Prompts
+
+Once installed, talk to your agent naturally — no commands to memorize:
+
+```text
+Find 40 US YouTube cycling and bike-fit creators with 20k–500k subscribers and at least 10k average views.
+```
+
+```text
+Run a beta search on Instagram for skincare creators who fit a sensitive-skin serum launch, then export the results to Excel with emails included.
+```
+
+```text
+Collect creators posting under #ceramics on Instagram and suggest related hashtags for a second round.
+```
+
+```text
+Check this TikTok creator's profile, recent posts, whether they have video shopping carts, and run a 2x audience analysis: https://www.tiktok.com/@example
+```
+
+```text
+Break down the hook, pacing, and script of this Instagram Reel and translate the spoken copy into Chinese: https://www.instagram.com/reel/example/
+```
+
+```text
+Show my tracked campaign videos tagged "Q4 Launch" and summarize their view trends over time.
+```
+
+```text
+Set up a Feishu Bitable automation on this table so pasting a creator URL automatically fills follower count and median views.
+```
+
+```text
+Draft a 3-step outreach sequence for our creator shortlist and show me a preview before saving anything to EasyKOL.
+```
+
+---
+
+## Platform Support
+
+| Capability | YouTube | TikTok | Instagram | Facebook / Threads |
+|------------|:-------:|:------:|:---------:|:------------------:|
+| V2 Intelligent Search (`fast` / `standard` / `beta` / `tag` / `keyword`) | ✅ | ✅ | ✅ | — |
+| Lookalike Discovery (`similar`) | ✅ | ✅ | ✅ | — |
+| Native Crawler Hub (`keyword` / `hashtag` / `bgm` / network) | Keyword | Keyword, Hashtag, BGM, Following, Followers | Keyword, Hashtag, Following, Followers, Tagged, Recommended | — |
+| Hashtag Expansion & Background Full Discovery | Full Keyword | ✅ | ✅ | — |
+| Creator Profile & Recent Posts (`kol` / `creator-recent-posts`) | ✅ | ✅ | ✅ | — |
+| [Lite Audience screening](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — |
+| Audience Demographics & Fake-Follower Audit | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — |
+| TikTok Shop & Post-Level Video Cart Checks | — | ✅ | — | — |
+| Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | — |
+| Video / Post Metrics (`video`) | ✅ | ✅ | ✅ | ✅ |
+| Tracked Placement Reads & Trends (`tracked-videos*`) | ✅ | ✅ | ✅ | — |
+| Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | — |
+
+See [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md) for field-level notes and verification boundaries.
+
+---
+
+## Installation
+
+Install directly from GitHub using [`npx skills`](https://skills.sh/) or the Claude Code plugin marketplace.
+
+### Option 1: `npx skills` CLI (Recommended)
+
+#### Claude Code
 
 ```bash
 npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent claude-code
 ```
 
-### Codex
+#### OpenAI Codex
 
 ```bash
 npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent codex
 ```
 
-### Cursor
+#### Cursor
 
 ```bash
 npx skills add https://github.com/iftechio/easykol-skills --skill easykol --agent cursor
 ```
 
-### Claude Code plugin marketplace
+#### Universal / Interactive
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill easykol
+```
+
+### Option 2: Claude Code Plugin Marketplace
 
 ```bash
 claude plugin marketplace add https://github.com/iftechio/easykol-skills
 claude plugin install easykol@easykol
 ```
 
-## Runtime and credentials
+### Updating
 
-Install the Skill only. It includes `skills/easykol/scripts/api.cjs`, a self-contained
-API transport requiring Node.js 18.3+. No global `easykol` command, package installation,
-npm publication or npm login is needed to use it. Existing `~/.easykol/config.json`
-credentials and saved search requests are reused.
+Re-run the install command from the same GitHub source to update `SKILL.md`, all `references/`, and the bundled `scripts/api.cjs` together.
 
-After installation, ask your agent to read the installed `SKILL.md`, configure your
-API key via stdin and your bound email, then run its bundled `doctor` and `quota`
-operations. Never put a real key in a command argument or a shared prompt.
+> **Host Requirement:** Works in agentic environments with local shell and Node.js 18.3+ access (Claude Code, Codex, Cursor, etc.). Browser-only chat environments without Node.js cannot execute the bundled API script.
 
-Update the Skill from the same GitHub source to receive both instructions and the
-bundled script. The separate `cli/` package remains available for optional manual use;
-the Skill does not install or depend on it. An npm release may lag this repository.
-Use the bundled script for the capabilities documented in this Skill.
+---
 
-## Repository layout
+## Runtime and Credentials
 
+Install the Skill only. It ships [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs), a self-contained, zero-dependency API transport requiring only **Node.js 18.3+**. No global `easykol` command, npm package installation, npm publication, or npm login is needed.
+
+### Setup
+
+1. **Get your EasyKOL API Key** from [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery).
+2. **Ask your agent to configure credentials** (or run the bundled script yourself). Existing `~/.easykol/config.json` (or `EASYKOL_CONFIG_DIR`) credentials and saved search journals are automatically reused:
+
+   ```bash
+   # Pass your key via stdin so it never appears in shell history or prompts
+   printf '%s' "$EASYKOL_API_KEY" | node "<skill-dir>/scripts/api.cjs" auth --key-stdin --email you@example.com
+   ```
+
+3. **Verify connectivity and balance**: Ask your agent to run `doctor` and `quota` via the bundled script.
+
+> **Security:** Never put a real API key in a command-line argument, shared prompt, log, or source file. API requests authenticate with `ek-api-key` and `ek-api-email`.
+
+- **Feishu Bitable automation** supports a dedicated browser device-approval flow (`scripts/feishu-workflow.cjs`) so first-time setup does not require manually pasting a general API key.
+- **Web-only email workflows** (personalized bulk sends, inbox, OAuth mailbox binding) operate through your signed-in EasyKOL browser session and do not require API key setup when used alone.
+
+The separate [`cli/`](cli/) package remains available for optional manual CLI usage; the Skill does not install or depend on it. An npm release may lag this repository — always use the bundled script for the full capabilities documented in this Skill.
+
+---
+
+## Credits and Safeguards
+
+EasyKOL Skills bills against your standard EasyKOL membership credits — the same balance as the web app.
+
+### Cost Overview
+
+| Category | Cost | Operations |
+|----------|------|------------|
+| **Always Free** | **0 credits** | `doctor`, `auth`, `quota`, `schema`, `exit-codes`, `parse-v2` (search prep & quote), `task` (stored pages), `search-export`, `favorites-*` (projects, sharing, Excel export), `tracked-videos`, `tracked-video-trends`, crawler quotes/status/results, `audience-result`, `fake-followers-result`, eligible 30-day cached reports |
+| **Search & Crawlers** | **Live server quote** | `search-v2`, `search-next`, `source-discovery-submit`, `hashtag-discovery-submit`, `full-discovery-submit` (zero-result search batches refund at settlement) |
+| **Creator & Video Lookups** | **0.1 AI credits** | `kol` (per 5 calls), `video` (per 5 calls), `emails` (per 5 URLs, rounded up), `creator-recent-posts` (per query), `tiktok-cart` (per query), `creators-by-email` (per returned creator; 0 matches free) |
+| **Audience & Lookalikes** | **1 – 6 AI credits** | `similar` (**1**), `fake-followers` (**2**), `audience` (**1 / 2 / 6** for 1× / 2× / 6× tiers; default 2×) |
+| **Lite Audience** | **Live quote** | When billing is enabled, a successful new result costs **0.1 AI credits**. Ten cost **1 credit**. Preview, cache hits, failures and existing results and exports are free. |
+
+See [`skills/easykol/references/quota-heuristics.md`](skills/easykol/references/quota-heuristics.md) for complete billing rules.
+
+### Built-in Safety & Cost Controls
+
+- **Quote-Before-Spend & Session Budget Guard**: Paid searches run a free preparation & quote step first. A rolling 2-hour session guard defaults to **50 raw quota (5 task points)** — exceeding it returns exit code `8` so the agent pauses and asks for explicit approval before continuing.
+- **Idempotent Recovery**: Stable idempotency keys and local request journals (`~/.easykol/search-tasks/`) let the agent safely recover timed-out searches and async reports without double-charging.
+- **Work-Evidence Honesty**: Unsupported filters, missing metrics, and unverified attributes stay clearly marked as unverified instead of being guessed or silently dropped.
+- **Strict Action Boundaries**: Live email sends, automatic follow-up schedule changes, and project deletions require verified user authorization; uncertain email sends are never retried automatically.
+
+---
+
+## What This Skill Does Not Do
+
+- Post content, send DMs, or interact directly with social media platforms
+- Make final campaign-budget, pricing, or partnership decisions on your behalf
+- Run API operations in chat-only environments that lack local Node.js execution
+
+---
+
+## Skill Architecture
+
+Follows the open [Agent Skills specification](https://agentskills.io/specification):
+
+```text
+easykol-skills/
+├── .claude-plugin/marketplace.json      # Claude Code plugin marketplace manifest
+├── plugins/easykol/                     # Plugin wrapper (plugin.json + skill symlink)
+├── skills/easykol/
+│   ├── SKILL.md                         # Core agent instructions & intent routing table
+│   ├── scripts/
+│   │   ├── api.cjs                      # Bundled, dependency-free API transport (Node 18.3+)
+│   │   ├── feishu-workflow.cjs          # Feishu Bitable backfill setup helper
+│   │   ├── feishu-easykol-auth.cjs      # Scoped EasyKOL device authorization for Feishu
+│   │   └── verify-post-citations.cjs    # Creator work-evidence citation checker
+│   └── references/                      # Progressive-disclosure domain guides (16 docs)
+│       ├── search-modes.md              # V2 search modes, search rounds & recovery
+│       ├── search-filters.md            # Platform-specific search & export flags
+│       ├── pro-pagination.md            # Stored-page reads & serial batch continuation
+│       ├── crawlers.md                  # Native crawler hub, hashtag expansion & full discovery
+│       ├── creator-lookup.md            # Recent posts & exact email-to-creator lookup
+│       ├── creator-match-review.md      # Evidence-grounded creator evaluation rubric
+│       ├── creator-workflows.md         # Favorites, sharing, fake-followers & TikTok carts
+│       ├── video-analysis.md            # AI video content analysis for TikTok & Instagram
+│       ├── tracked-videos.md            # Free reads of tracked placements & metric trends
+│       ├── email.md                     # Email API: templates, follow-ups, senders & records
+│       ├── email-web.md                 # Web mailbox: bulk sends, stats, inbox & OAuth
+│       ├── feishu-workflow.md           # Feishu Bitable auto-backfill setup & conflict checks
+│       ├── platform-support.md          # Platform matrix & verification boundaries
+│       ├── quota-heuristics.md          # Detailed credit rates & session budget rules
+│       ├── async-tasks.md               # Async polling & timeout recovery patterns
+│       └── error-codes.md               # Exit codes (0–8) & error envelope handling
+├── cli/                                 # Shared TypeScript source & optional standalone CLI
+├── docs/api.md                          # External REST API endpoint reference
+└── evals/                               # Skill evaluation cases
 ```
-.claude-plugin/marketplace.json   # Claude Code plugin marketplace registration
-plugins/easykol/                  # plugin package (plugin.json + skill symlink)
-skills/easykol/SKILL.md           # the skill the agent reads
-skills/easykol/references/        # detailed parameter / quota / error references
-skills/easykol/scripts/api.cjs    # bundled, dependency-free API transport
-cli/                              # shared source, optional standalone package
-evals/                            # eval suite (TBD)
-```
 
-## Capabilities and development
+---
 
-The [crawler hub](skills/easykol/references/crawlers.md) supports Instagram,
-TikTok and YouTube native sources, TikTok and Instagram hashtag expansion, and
-background collection with saved task IDs and paged results. Read the quote
-before starting a paid collection.
+## Development
 
-Search supports fast, standard, beta, tag and keyword modes, free stored-page
-reads and serial continuation. Current batch targets are 40 for fast or historical
-tag/keyword, and 30 for standard, beta or realtime tag/keyword. Use the live quote
-for the current request. The bundled transport preserves quote-based budgets, stable
-idempotency keys and request journals. Email templates, connected senders,
-follow-ups and results use `/external/v1/email`; sending requires authorization,
-and uncertain sends are never retried automatically. The Skill also operates the
-EasyKOL web workflow for personalized bulk sends, send-plan tracking, read/reply
-statistics, inbox and mailbox authorization. See the [email workflow guide](skills/easykol/references/email-web.md).
-API authentication uses `ek-api-key` and `ek-api-email`.
+The bundled script (`skills/easykol/scripts/api.cjs`) is compiled from shared TypeScript source in [`cli/src/`](cli/src/). Its standalone Skill entry intentionally omits npm self-install and upgrade commands.
 
-The bundled script is generated from shared API source in `cli/src/`; its standalone
-entry excludes npm installation and upgrade commands. After changing that source:
+After modifying source code under `cli/src/`:
 
 ```bash
 cd cli
@@ -89,8 +337,11 @@ npm run typecheck
 npm run test:skill
 ```
 
-Commit the regenerated `skills/easykol/scripts/api.cjs` with source changes. Users
-installing only the Skill do not need these development dependencies.
+Commit the regenerated `skills/easykol/scripts/api.cjs` alongside source changes (CI verifies that the committed bundle matches source). End users installing only the Skill do not need any of these development dependencies.
+
+For manual CLI usage and REST endpoint details, see [`cli/README.md`](cli/README.md) and [`docs/api.md`](docs/api.md). See the [HTTP and business status codes](skills/easykol/references/error-codes.md#external-api-response-status-codes) for response handling.
+
+---
 
 ## License
 

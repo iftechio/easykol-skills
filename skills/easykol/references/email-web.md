@@ -8,7 +8,7 @@ different handling from an empty result. Let the user complete OAuth or other
 browser-owned authorization when required. Keep mailbox credentials, message
 content and recipient details private.
 
-Apply the [email action scope](../SKILL.md#easykol-email-outreach) before using
+Apply the [email action scope](outreach-workflow.md) before using
 web controls. In particular, these actions have live effects:
 
 - **发送测试邮件 / Send a test email** and the send button in the template's
@@ -27,6 +27,26 @@ web controls. In particular, these actions have live effects:
   sender in the template editor sets that mailbox as the account default.
   Select the sender in the final batch dialog for a one-time batch choice.
   If a prerequisite is missing, report it before changing account settings.
+
+## Import a recipient list
+
+1. In the signed-in account, open [Email outreach → Batch Send](https://app.easykol.com/email/batchSend).
+   Use the recipient table. From an existing project, use its batch-email
+   action to retain the creator and project associations. The form can also
+   import recent favorites that have email addresses.
+2. For your own list, paste one email per line into the first intended email
+   cell. From Excel or another spreadsheet, copy rows without the header and
+   paste them into the first intended recipient row. Multi-column paste uses
+   tab-separated columns ordered **nickname, email, creator profile URL**.
+   Email is required for sending. Keep a blank first column for a missing name
+   when pasting multiple columns. An email-only list needs no other columns.
+3. Paste into a new or empty row when appending. Starting on a populated row
+   replaces the covered cells. Check the visible addresses, names and profile
+   links, resolve duplicates and opt-outs, and review the final recipient count.
+4. Import and paste prepare the recipient table. Sending is a separate action
+   with its own sender, template, schedule and applicable limits. Use
+   [personalized bulk sending](#personalized-bulk-sending) to review those
+   settings before confirming a real send.
 
 ## Personalized bulk sending
 

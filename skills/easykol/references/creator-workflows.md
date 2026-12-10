@@ -1,5 +1,7 @@
 # Project favorites, fake-follower reports and TikTok product anchors
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Use the current user's EasyKOL API identity. Talking about a creator or receiving search results does not authorize changes to a project. Run the following commands through `node "{baseDir}/scripts/api.cjs"`.
 
 These operations need a backend release with external favorites, fake-follower

@@ -5,7 +5,7 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto4 = require("crypto");
+var import_node_crypto6 = require("crypto");
 
 // src/search.ts
 var import_node_crypto2 = require("crypto");
@@ -32,7 +32,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.4.0";
+var CLI_VERSION = "0.5.0";
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
 var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");
@@ -86,7 +86,7 @@ function isDiscoveryCharge({ method, path: path2 }) {
 }
 async function apiFetch(opts) {
   const cfg = loadConfig();
-  if (!cfg.apiKey || !cfg.email) {
+  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.", {
       hint: "Configure your API key and email first"
     });
@@ -94,15 +94,15 @@ async function apiFetch(opts) {
   const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
   const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
   const url2 = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`;
+  const authorization = opts.emailTrialBearer ? { Authorization: `Bearer ${opts.emailTrialBearer}` } : { "ek-api-key": cfg.apiKey, "ek-api-email": cfg.email };
   return fetch(url2, {
     method: opts.method || "GET",
     headers: {
-      "ek-api-key": cfg.apiKey,
-      "ek-api-email": cfg.email,
+      ...authorization,
       "content-type": "application/json"
     },
     body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0,
-    ...isEmailMutation(opts) || isDiscoveryCharge(opts) ? { redirect: "manual" } : {},
+    ...opts.emailTrialBearer || isEmailMutation(opts) || isDiscoveryCharge(opts) ? { redirect: "manual" } : {},
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...opts.timeoutMs !== void 0 || opts.version === 2 ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4) } : {}
   });
@@ -124,7 +124,7 @@ async function apiCall(opts) {
   if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
     return { ok: false, status: res.status, json: null, networkError: "Discovery request returned a redirect" };
   }
-  if (isEmailMutation(opts) && res.status >= 300 && res.status < 400) {
+  if ((opts.emailTrialBearer || isEmailMutation(opts)) && res.status >= 300 && res.status < 400) {
     return {
       ok: false,
       status: res.status,
@@ -1537,7 +1537,130 @@ var HASHTAG_COMMANDS = [
 ];
 
 // src/email.ts
+var import_node_crypto5 = require("crypto");
+var import_node_fs6 = require("fs");
+var import_node_path5 = require("path");
+
+// src/email-trial.ts
+var import_node_crypto4 = require("crypto");
 var import_node_fs5 = require("fs");
+var import_node_path4 = require("path");
+var purpose = "email_diagnostics";
+var deviceCodePattern = /^[0-9a-f]{64}$/;
+var trialTokenPattern = /^ekdem_[A-Za-z0-9_-]{43}$/;
+var statePath = (0, import_node_path4.join)(CONFIG_DIR, "email-diagnostics-auth.json");
+function apiBase() {
+  return (process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE).replace(/\/$/, "");
+}
+function currentState() {
+  try {
+    const state = JSON.parse((0, import_node_fs5.readFileSync)(statePath, "utf8"));
+    if (state.apiBase === apiBase() && state.expiresAt > Date.now()) return state;
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      fail(EXIT.GENERIC, "Unable to read the local email check authorization.");
+  }
+}
+function saveState(state) {
+  const stagingPath = `${statePath}.${(0, import_node_crypto4.randomUUID)()}.tmp`;
+  (0, import_node_fs5.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
+  try {
+    (0, import_node_fs5.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
+    (0, import_node_fs5.renameSync)(stagingPath, statePath);
+  } finally {
+    (0, import_node_fs5.rmSync)(stagingPath, { force: true });
+  }
+}
+function describe(state) {
+  if (state?.status === "approved") {
+    return { status: "ready", expiresAt: new Date(state.expiresAt).toISOString() };
+  }
+  if (state?.status !== "authorization_pending") return { status: "authorization_required" };
+  return {
+    status: state.status,
+    verificationUrl: state.verificationUrl,
+    expiresAt: new Date(state.expiresAt).toISOString(),
+    retryAfterSeconds: Math.max(0, Math.ceil((state.nextPollAt - Date.now()) / 1e3))
+  };
+}
+async function deviceRequest(base, step, body2) {
+  try {
+    const response = await fetch(`${base}/api/device-auth/${step}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body2),
+      redirect: "error",
+      signal: AbortSignal.timeout(15e3)
+    });
+    const result = await response.json();
+    if (response.ok && result?.statusCode === 1e3 && result.data) return result.data;
+  } catch {
+    fail(EXIT.NETWORK, "The EasyKOL email check authorization server could not be reached.");
+  }
+  fail(EXIT.UNAUTH, "EasyKOL did not accept the email check authorization request.");
+}
+function verificationLink(value, userCode) {
+  try {
+    const url2 = new URL(value ?? "");
+    if ([DEFAULT_API_BASE, "https://easykol.com"].includes(url2.origin) && url2.pathname === "/device-bind" && !url2.username && !url2.password && !url2.hash && typeof userCode === "string" && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(userCode) && url2.searchParams.get("user_code") === userCode && [...url2.searchParams].length === 1) return url2.href;
+  } catch {
+  }
+  fail(EXIT.UNAUTH, "EasyKOL did not return a valid approval link.");
+}
+async function startEmailTrialAuthorization(newApproval = false) {
+  const previous = currentState();
+  if (!newApproval && previous) return describe(previous);
+  const base = apiBase();
+  const data = await deviceRequest(base, "code", { deviceName: "EasyKOL Skill", purpose });
+  const { deviceCode, interval, expiresIn } = data;
+  if (data.purpose !== purpose || typeof deviceCode !== "string" || !deviceCodePattern.test(deviceCode) || typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 60 || typeof expiresIn !== "number" || !Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 1800) fail(EXIT.UNAUTH, "EasyKOL did not return email check authorization details.");
+  const pending = {
+    status: "authorization_pending",
+    apiBase: base,
+    deviceCode,
+    interval,
+    verificationUrl: verificationLink(data.verificationUriComplete, data.userCode),
+    expiresAt: Date.now() + expiresIn * 1e3,
+    nextPollAt: Date.now()
+  };
+  saveState(pending);
+  return describe(pending);
+}
+async function pollEmailTrialAuthorization() {
+  const state = currentState();
+  if (state?.status !== "authorization_pending" || state.nextPollAt > Date.now()) return describe(state);
+  state.nextPollAt = Date.now() + state.interval * 1e3;
+  saveState(state);
+  const data = await deviceRequest(state.apiBase, "token", { deviceCode: state.deviceCode });
+  if (data.status === "slow_down") {
+    state.interval = Math.min(state.interval + 5, 60);
+    state.nextPollAt = Date.now() + state.interval * 1e3;
+    saveState(state);
+  }
+  if (data.status === "authorization_pending" || data.status === "slow_down") return describe(state);
+  if (data.status === "expired" || data.status === "denied") {
+    (0, import_node_fs5.rmSync)(statePath, { force: true });
+    return { status: data.status };
+  }
+  const expiresAt = Date.parse(data.expiresAt ?? "");
+  if (data.status !== "approved" || !data.token || !trialTokenPattern.test(data.token) || expiresAt <= Date.now() || expiresAt > Date.now() + 16 * 60 * 1e3 || !Number.isFinite(expiresAt)) {
+    fail(EXIT.UNAUTH, "EasyKOL did not return a valid email check authorization.");
+  }
+  const approved = { status: "approved", apiBase: state.apiBase, token: data.token, expiresAt };
+  saveState(approved);
+  return describe(approved);
+}
+function emailTrialBearer() {
+  const state = currentState();
+  if (state?.status !== "approved" || !trialTokenPattern.test(state.token)) {
+    fail(EXIT.UNAUTH, "Free email checking requires EasyKOL approval.", {
+      hint: "Use email-check-authorize, then email-check-authorize-poll after approval."
+    });
+  }
+  return state.token;
+}
+
+// src/email.ts
 var bodyOptions = [
   {
     flags: "--body-file <path>",
@@ -1552,6 +1675,23 @@ var sharedOption = {
   flags: "--shared",
   description: "Current enterprise shared templates; writes require administrator"
 };
+var spendOption = {
+  flags: "--confirm-spend",
+  description: "Authorize the quoted task-point cost for this request"
+};
+var freeTrialOption = {
+  flags: "--free-trial",
+  description: "Use the approved free email check for this account"
+};
+var requestIdOption = {
+  flags: "--request-id <id>",
+  description: "ID supplied with the original request"
+};
+var projectIdOption = {
+  flags: "--project-id <id>",
+  description: "Project whose email template preference is requested"
+};
+var requestIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 var templatePath = (opts) => opts.shared ? "/email/enterprise/templates" : "/email/templates";
 var id = (opts) => encodeURIComponent(required(opts.id, "--id"));
 async function body(opts) {
@@ -1559,7 +1699,7 @@ async function body(opts) {
   let parsed;
   try {
     parsed = JSON.parse(
-      path2 === "-" ? await readStdin() : (0, import_node_fs5.readFileSync)(path2, "utf8")
+      path2 === "-" ? await readStdin() : (0, import_node_fs6.readFileSync)(path2, "utf8")
     );
   } catch {
     fail(EXIT.PARAMS, "Body must be valid UTF-8 JSON");
@@ -1567,6 +1707,18 @@ async function body(opts) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     fail(EXIT.PARAMS, "Body must be a JSON object");
   return parsed;
+}
+function requestId(value) {
+  if (typeof value !== "string" || !requestIdPattern.test(value))
+    fail(EXIT.PARAMS, "A stable UUID is required for requestId");
+  return value;
+}
+function projectTemplatePath(projectId2) {
+  const config = loadConfig();
+  const email = required(config.email, "EasyKOL account email");
+  const apiBase2 = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
+  const key2 = (0, import_node_crypto5.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
+  return (0, import_node_path5.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
 }
 async function submitEmailChange(options2, reportUncertain) {
   let result;
@@ -1577,14 +1729,23 @@ async function submitEmailChange(options2, reportUncertain) {
   }
   if (result.ok) return result;
   if (result.networkError || result.status >= 500) return reportUncertain();
+  const conflict = result.status === 409 ? result.json?.data : void 0;
+  if (conflict?.code === "EMAIL_CHECK_PRICE_CHANGED")
+    fail(EXIT.PARAMS, "Email check price changed. Get the current quote before checking.", {
+      hint: "Use email-check-quote and confirm the 0.01 task-point price if required."
+    });
+  if (["EMAIL_REQUEST_IN_PROGRESS", "EMAIL_SEND_UNCONFIRMED", "EMAIL_DRAFT_SEND_EXISTS"].includes(conflict?.code) && typeof conflict.requestId === "string" && requestIdPattern.test(conflict.requestId))
+    fail(EXIT.NETWORK, "This email request already exists. Check its status before continuing.", {
+      hint: `Use email-request-status --request-id ${conflict.requestId}.`
+    });
   return failHttp(loadConfig().apiBase || DEFAULT_API_BASE, result);
 }
-function failUncertainSend() {
+function failUncertainSend(originalRequestId) {
   fail(
     EXIT.NETWORK,
     "Email submission result is uncertain; do not resend automatically. Check email records first.",
     {
-      hint: "Check email-record or email-records before considering another send."
+      hint: originalRequestId ? `Check email-request-status --request-id ${originalRequestId} and email-record before considering another send.` : "Check email-record or email-records before considering another send."
     }
   );
 }
@@ -1597,16 +1758,105 @@ function failUncertainFollowups() {
     }
   );
 }
-function command(name, summary, options2, run) {
+function command(name, summary, options2, run, billing = "no extra API task points; existing web email rules apply") {
   return {
     name,
     summary,
-    billing: "no extra API task points; existing web email rules apply",
+    billing,
     options: options2,
     run
   };
 }
+async function submitTrackedEmailWork(path2, payload, trialBearer) {
+  const originalRequestId = requestId(payload.requestId);
+  const result = await submitEmailChange(
+    { method: "POST", path: path2, body: payload, timeoutMs: 12e4, emailTrialBearer: trialBearer },
+    () => fail(EXIT.NETWORK, "Email request result is uncertain. Check its status before submitting again.", {
+      hint: `Use email-request-status --request-id ${originalRequestId}.`
+    })
+  );
+  emit(result.json?.data ?? result.json);
+}
 var EMAIL_COMMANDS = [
+  command(
+    "email-check-authorize",
+    "Obtain the EasyKOL browser approval link for free email checks",
+    [{ flags: "--new-approval", description: "Start a new approval when the user switches accounts" }],
+    async (o) => emit(await startEmailTrialAuthorization(o.newApproval)),
+    "free"
+  ),
+  command(
+    "email-check-authorize-poll",
+    "Continue free email check setup after approving in the browser",
+    [],
+    async () => emit(await pollEmailTrialAuthorization()),
+    "free"
+  ),
+  command(
+    "email-check-quote",
+    "Check the next email diagnosis cost and remaining free checks",
+    [freeTrialOption],
+    async (o) => emit(await apiRequest({
+      path: "/email/check/quote",
+      emailTrialBearer: o.freeTrial ? emailTrialBearer() : void 0
+    })),
+    "free"
+  ),
+  command(
+    "email-check",
+    "Check an email or accessible template for triggered risks",
+    [...bodyOptions, spendOption, freeTrialOption],
+    async (o) => {
+      if (o.freeTrial && o.confirmSpend)
+        fail(EXIT.PARAMS, "Paid checks require standard EasyKOL API access.");
+      const payload = await body(o);
+      await submitTrackedEmailWork("/email/check", {
+        ...payload,
+        maxCostPoints: o.confirmSpend ? 0.01 : 0
+      }, o.freeTrial ? emailTrialBearer() : void 0);
+    },
+    "first 10 successful checks per account free; then 0.01 task points per successful check"
+  ),
+  command(
+    "email-draft",
+    "Generate a personalized outreach draft using EasyKOL creator context",
+    [...bodyOptions, spendOption],
+    async (o) => {
+      if (!o.confirmSpend)
+        fail(EXIT.PARAMS, "An EasyKOL email draft costs 0.05 task points. Use --confirm-spend after authorization.");
+      await submitTrackedEmailWork("/email/draft", await body(o));
+    },
+    "0.05 task points per successful draft"
+  ),
+  command(
+    "email-conversation-analyze",
+    "Analyze a visible email conversation and its latest reply",
+    [idOption],
+    async (o) => emit(await apiRequest({
+      method: "POST",
+      path: `/email/conversations/${id(o)}/analyze`,
+      body: {},
+      timeoutMs: 12e4
+    })),
+    "free"
+  ),
+  command(
+    "email-conversation-negotiate",
+    "Draft a counteroffer for an accessible conversation within a stated budget",
+    [idOption, ...bodyOptions],
+    async (o) => submitTrackedEmailWork(`/email/conversations/${id(o)}/negotiate`, await body(o)),
+    "free"
+  ),
+  command(
+    "email-request-status",
+    "Check the result of a previous email request by its original ID",
+    [requestIdOption, freeTrialOption],
+    async (o) => emit(await apiRequest({
+      path: `/email/requests/${encodeURIComponent(requestId(o.requestId))}`,
+      emailTrialBearer: o.freeTrial ? emailTrialBearer() : void 0
+    })),
+    "free"
+  ),
   command(
     "email-template-list",
     "List personal or enterprise templates",
@@ -1642,6 +1892,48 @@ var EMAIL_COMMANDS = [
         body: await body(o)
       })
     )
+  ),
+  command(
+    "email-project-template-get",
+    "Read this Skill installation's template preference for a project",
+    [projectIdOption],
+    async (o) => {
+      const projectId2 = required(o.projectId, "--project-id");
+      const path2 = projectTemplatePath(projectId2);
+      try {
+        const { templateId } = JSON.parse((0, import_node_fs6.readFileSync)(path2, "utf8"));
+        emit({ projectId: projectId2, templateId });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        emit({ projectId: projectId2, templateId: null });
+      }
+    },
+    "free"
+  ),
+  command(
+    "email-project-template-set",
+    "Verify and remember an accessible template for a project on this Skill installation",
+    [projectIdOption, { flags: "--template-id <id>", description: "Accessible template to remember" }],
+    async (o) => {
+      const projectId2 = required(o.projectId, "--project-id");
+      const templateId = required(o.templateId, "--template-id");
+      const path2 = projectTemplatePath(projectId2);
+      const template = await apiRequest({
+        path: `/email/templates/${encodeURIComponent(templateId)}`
+      });
+      if (template?.id !== templateId)
+        fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
+      const temporaryPath = `${path2}.${(0, import_node_crypto5.randomUUID)()}.tmp`;
+      (0, import_node_fs6.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
+      try {
+        (0, import_node_fs6.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
+        (0, import_node_fs6.renameSync)(temporaryPath, path2);
+      } finally {
+        (0, import_node_fs6.rmSync)(temporaryPath, { force: true });
+      }
+      emit({ projectId: projectId2, templateId });
+    },
+    "free"
   ),
   command(
     "email-followup-template-list",
@@ -1807,18 +2099,22 @@ var EMAIL_COMMANDS = [
           EXIT.PARAMS,
           "Review sender, recipient, content and follow-ups, then use --confirm-send"
         );
+      const payload = await body(o);
+      const originalRequestId = payload.requestId === void 0 && payload.draftId === void 0 ? void 0 : requestId(payload.requestId);
+      if (payload.draftId !== void 0 && ["subject", "content", "templateId", "followUpTemplateId"].some((field) => field in payload))
+        fail(EXIT.PARAMS, "A reviewed draftId must be sent without content or template overrides");
       const result = await submitEmailChange(
         {
           method: "POST",
           path: "/email/send",
-          body: { ...await body(o), confirmSend: true },
+          body: { ...payload, confirmSend: true },
           timeoutMs: 12e4
         },
-        failUncertainSend
+        () => failUncertainSend(originalRequestId)
       );
       const sent = result.json?.data;
       if (!sent?.record || typeof sent.record.id !== "string" || !sent.record.id || sent.record.submissionState !== "ACCEPTED" || typeof sent.record.sentAt !== "string" || !Number.isFinite(Date.parse(sent.record.sentAt))) {
-        failUncertainSend();
+        failUncertainSend(originalRequestId);
       }
       emit(sent);
     }
@@ -2363,7 +2659,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto4.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto6.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -2559,7 +2855,7 @@ var API_COMMANDS = [
   ...EMAIL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS
 ];
-function describe(cmd) {
+function describe2(cmd) {
   return {
     name: cmd.name,
     summary: cmd.summary,
@@ -2577,15 +2873,15 @@ async function main() {
   if (!name || name === "--help" || name === "schema") {
     const found = args[0] && args[0] !== "--all" ? commands2.find((c) => c.name === args[0]) : void 0;
     if (args[0] && args[0] !== "--all" && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`);
-    return emit(found ? describe(found) : { commands: commands2.map(describe) });
+    return emit(found ? describe2(found) : { commands: commands2.map(describe2) });
   }
   if (name === "exit-codes") return emit(EXIT);
   if (name === "doctor") {
     const cfg = loadConfig();
-    const apiBase = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
+    const apiBase2 = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
     let reachable = false;
     try {
-      reachable = (await fetch(apiBase, { method: "HEAD", signal: AbortSignal.timeout(1e4) })).status < 500;
+      reachable = (await fetch(apiBase2, { method: "HEAD", signal: AbortSignal.timeout(1e4) })).status < 500;
     } catch {
     }
     return emit({
@@ -2595,13 +2891,13 @@ async function main() {
       configPath: CONFIG_PATH,
       hasApiKey: Boolean(cfg.apiKey),
       hasEmail: Boolean(cfg.email),
-      apiBase,
+      apiBase: apiBase2,
       reachable
     });
   }
   const command2 = commands2.find((c) => c.name === name);
   if (!command2) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`);
-  if (args.includes("--help")) return emit(describe(command2));
+  if (args.includes("--help")) return emit(describe2(command2));
   const options2 = {};
   for (const option of command2.options) {
     const match = /^--([a-z0-9-]+)(?:\s+([<[]))?/.exec(option.flags);

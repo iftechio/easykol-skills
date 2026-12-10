@@ -1,5 +1,7 @@
 # Intelligent Search V2
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 The bundled script uses the external V2 backend. It includes fast, standard,
 beta, tag and keyword. Each option requires a compatible API deployment.
 
@@ -16,7 +18,7 @@ User requirement → API helper `search-v2 --mode` → free POST `/external/v2/i
 |------|-------------------|----------|
 | fast (default) | mode 8 + historical | Target 40/batch; stored-data recall, hard-condition checks and text relevance; refresh after delivery |
 | standard | mode 8 regular | Target 30/batch; stable unified search, profile relevance, realtime hydration/pruning |
-| beta | mode 7 | Target 30/batch; modern unified search, product promotion fit, optional visual screening |
+| beta | mode 7 | Target 30/batch; AI relevance screening, crawler refresh and filtering with updated creator data; optional visual screening |
 | tag | mode 5 | Search by explicit `--tags`. Target 40/batch for historical data and 30/batch for realtime data |
 | keyword | mode 6 | Search by explicit `--keywords`. Target 40/batch for historical data and 30/batch for realtime data |
 
@@ -77,10 +79,12 @@ node "{baseDir}/scripts/api.cjs" search-v2 --platform YOUTUBE --mode keyword --k
 
 ## Commands
 
+For paid Fast or Standard calls, use the confirmed or explicitly delegated
+lists described in the [search workflow](search-workflow.md#search-workflow).
+
 ```sh
-node "{baseDir}/scripts/api.cjs" search-v2 --mode fast --platform TIKTOK --sentence 'Gaming creators in US' --regions US
-node "{baseDir}/scripts/api.cjs" search-v2 --mode standard --platform TIKTOK --sentence 'US beauty creators' --regions US --main-category beauty --sub-category makeup --has-tk-shop --last-published-days 30
-node "{baseDir}/scripts/api.cjs" search-v2 --mode standard --platform INSTAGRAM --sentence 'Fitness creators in UK' --regions GB
+node "{baseDir}/scripts/api.cjs" search-v2 --mode fast --platform TIKTOK --sentence 'Gaming creators in US' --regions US --keywords 'SELECTED_KEYWORDS' --tags 'SELECTED_TAGS'
+node "{baseDir}/scripts/api.cjs" search-v2 --mode standard --platform INSTAGRAM --sentence 'Fitness creators in UK' --regions GB --keywords 'SELECTED_KEYWORDS' --tags 'SELECTED_TAGS'
 node "{baseDir}/scripts/api.cjs" search-v2 --mode beta --platform YOUTUBE --sentence 'Running equipment reviewers' --product 'Running headphones' --audience 'Runners'
 node "{baseDir}/scripts/api.cjs" search-v2 --mode keyword --platform YOUTUBE --keywords 'running shoes,shoe reviews' --search-data-mode realtime
 node "{baseDir}/scripts/api.cjs" parse-v2 --mode fast --platform TIKTOK --sentence 'Gaming creators in US'

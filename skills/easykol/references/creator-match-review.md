@@ -38,12 +38,31 @@ Keep credentials, unrelated personal data and raw response files out of shared l
 | Background full crawler | `data.taskId`, `data.items[].kolId`, `data.items[].matchedPostId` on a result page, plus `lane` and `term` on the status read | Link each creator to the available matching work ID. If the field is null, record the missing evidence before any further lookup. |
 | Creator profile | `data.url`, `description`, `oneLinePitch`, `aiTags` (all on `data`) | Distinguish the creator's bio from EasyKOL's stored summary and tags. These can explain discovery or identify a work to check. |
 | Recent posts | `data.profileUrl`; `data.items[]` keyed by `id`, with `text`, `url`, `type`, `publishedAt` | Quote the title or caption, give the work link or ID and its publication date when present. Label translated excerpts. `data.profileUpdatedAt` dates the profile record. |
-| Video analysis | Submitted work URL and `data.taskId`; completed `data.result.response` and `data.result.processedAt` | Attribute an observation to the video report. Show a timecode only if supplied. Keep the submitted URL with the report because the result read may only identify the task. |
+| Existing video report | Submitted work URL and `data.taskId`; completed `data.result.response` and `data.result.processedAt` | Attribute an observation to the video report. Show a timecode only if supplied. Keep the submitted URL with the report because the result read may only identify the task. |
 
-Use existing task pages and saved evidence first. Deduplicate creators and posts
-before any paid checks. Look up recent posts or analyze an eligible video only
-if the missing fact could change the decision and the cost fits the authorized
-scope. An image, a caption and a completed video report provide different evidence.
+Read existing task pages, effective filters, metric timestamps, match reasons
+and supplied evidence before fetching anything. Use search relevance judgments
+for shortlisting and use returned account metrics for the corresponding hard
+filters. A saved match reason can explain selection. Specific claims about a
+work still need evidence from the work. Treat `screening=unverified` as a row
+status. Identify the actual missing condition before deciding whether to check
+anything else.
+
+Do not automatically run `kol`, `creator-recent-posts`, `tiktok-cart`, or
+`audience` for every search hit. Deduplicate and shortlist first. For each
+potential inclusion, name the missing fact and choose the least costly source
+that can establish it. Reuse saved results or check an available public source
+first. Quote the maximum for the specific paid lookups needed, use the user's
+existing authorization, and stop once the evidence answers the brief. When
+the user asks for work citations on every included row, collect them for the
+shortlist before delivery. Keep other unresolved candidates pending.
+
+For example, when the search establishes desktop 3D printing relevance and the
+remaining requirement is evidence of a comparable promotion, check the relevant
+video description, product anchor or disclosed affiliate link. If recent-post
+data only provides titles, skip that paid call for sponsorship or purchase-link
+verification. Use picture or sound evidence when the brief asks what the video
+actually shows or says.
 
 For excerpts from recent-post responses, save the helper's standard output on
 the original read. Verify your selected quotations locally before delivery:

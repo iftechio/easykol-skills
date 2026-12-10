@@ -1,5 +1,7 @@
 # Crawler hub
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Choose a native crawler when the user wants creators from a specific source,
 such as everyone found using a particular TikTok sound or posts under an
 Instagram hashtag. The ordinary search modes `tag` and `keyword` find related

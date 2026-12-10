@@ -114,6 +114,8 @@ V2 和结果导出的字段见[搜索及结果筛选](../skills/easykol/referenc
 
 ## 输出格式
 
+查看 [API 响应状态码](../skills/easykol/references/error-codes.md#external-api-response-status-codes)及同页的命令退出码说明。
+
 所有命令输出 JSON：
 
 ```json

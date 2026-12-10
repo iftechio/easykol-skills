@@ -1,5 +1,7 @@
 # Async Tasks
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 `search-v2`, `search-next`, `similar`, `emails`, and `audience` are asynchronous. Search
 recovery and result-page semantics are specified in [search-modes.md](search-modes.md).
 After polling stops, continue reading the existing search or audience task by ID.

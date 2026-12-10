@@ -1,5 +1,7 @@
 # Email templates and outreach
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Requires a backend release supporting `/external/v1/email` and the bundled
 API script exposing `email-template-list`. Check `node "{baseDir}/scripts/api.cjs" schema <command>` before execution. A 404
 means unavailable endpoint or inaccessible template; distinguish only when verified.

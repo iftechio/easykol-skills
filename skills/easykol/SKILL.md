@@ -35,7 +35,9 @@ directly or after export, and to prepare outreach copy when requested.
 For API work, use Node.js 18.3+ and `node "{baseDir}/scripts/api.cjs" <command>`.
 `{baseDir}` is the installed Skill directory. Run `doctor` to check the setup,
 then `quota` to verify the account and balance. For exact parameters, run
-`schema <command>`; `schema --all` lists the full command tree.
+`schema <command>`; `schema --all` lists the full command tree. Use the [API
+response status codes](references/error-codes.md#external-api-response-status-codes)
+for HTTP and business outcomes.
 
 Reuse `~/.easykol/config.json` or `EASYKOL_CONFIG_DIR` when it belongs to the
 intended account. If credentials are missing, pipe the user's key into

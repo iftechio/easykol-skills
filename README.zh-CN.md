@@ -338,7 +338,7 @@ npm run test:skill
 
 提交源码改动时请一并提交重新生成的 `skills/easykol/scripts/api.cjs`（CI 会校验构建产物与源码一致）。仅安装 Skill 的最终用户无需安装上述开发依赖。
 
-如需单独使用命令行工具或对接原始 REST API，请参阅 [`cli/README.md`](cli/README.md) 与 [`docs/api.md`](docs/api.md)。
+如需单独使用命令行工具或对接原始 REST API，请参阅 [`cli/README.md`](cli/README.md) 与 [`docs/api.md`](docs/api.md)。HTTP 状态与业务码见 [API 响应状态码](skills/easykol/references/error-codes.md#external-api-response-status-codes)。
 
 ---
 

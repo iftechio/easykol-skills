@@ -1,5 +1,7 @@
 # Creator and recent post lookups
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 Both operations use the configured EasyKOL API key and bound email. Use the
 bundled helper's `schema` command for exact flags.
 

@@ -1,5 +1,7 @@
 # Task-bound continuation (all V2 modes)
 
+See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+
 The bundled helper supports `task` and `search-next`. Use the full contract in
 [search-modes.md](search-modes.md).
 

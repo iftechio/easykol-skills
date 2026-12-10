@@ -54,6 +54,12 @@ user which step can charge, the current quote or maximum estimate, and how
 many creators or calls it covers. Check the balance when relevant. Reuse
 approval within its scope and ask before exceeding the approved scope or spend.
 
+Treat a budget as a ceiling. Before any paid loop or new batch, account for
+settled charges, open reservations and the entire next stage's maximum quote.
+Follow the [spending scenarios](references/quota-heuristics.md#instructions-for-common-spending-decisions).
+If the user questions spending or speed, pause new paid work and recover
+existing results before proposing any additional charge.
+
 After settlement, report actual charges and the remaining balance when
 available. Read existing results and saved work before starting new paid work.
 If submission times out or a refund is pending, report that state and recover

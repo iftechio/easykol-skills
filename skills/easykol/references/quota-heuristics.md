@@ -2,6 +2,43 @@
 
 EasyKOL bills against your membership quota (same credits as the web app).
 
+## Keep paid work within the user's budget
+
+A quoted batch or a named operation defines spend scope. A credit balance
+shows available funds. Treat a budget ceiling as a limit. Before each paid
+stage, account for settled net charges, outstanding reservations and the
+maximum incremental charge, including each call in a loop or parallel batch.
+Leave pending reservations in the total until settlement confirms the refund.
+Run only within the authorized scope and stop when the requested outcome is
+satisfied, when the user pauses paid work, or when the next stage would exceed
+the remaining authorization. Include the fee, result count and remaining
+authorized budget when reporting a partial delivery.
+
+## Instructions for common spending decisions
+
+| Situation | Agent instruction |
+| --- | --- |
+| “I have 20 credits. See how many you can find.” | Quote and run one batch when authorized. Inspect the qualified yield and read all free pages. Expand only when it serves the target within the authorized scope. Report the count and shortfall when further spending is unlikely to help. |
+| “Find 100” or “get more” | Count unique creators across saved pages and rounds first. Reuse free pages of the existing task. A new paid batch needs a remaining target or a requested expansion. Preserve the existing conditions and stop at the requested count. |
+| “Find high-quality creators” or “verify fit” | Start with the search's AI assessment, current account data and evidence. Shortlist before buying enrichment. For each paid lookup, identify the exact missing requirement and how the returned field could change the decision. Leave other candidates pending. |
+| “Show me proof for each creator” | Collect proof for the deliverable rows. Reuse returned profiles, work links, receipts and available public evidence. If proof is required only for accepted creators, avoid calls for excluded rows. Batch or deduplicate by stable account and work ID. |
+| “Check audience, emails, or store links” | Reuse existing data and reports before buying new data. Apply each check to the accounts that need it. Use grouped email calls when practical. Quote the selected audience tier and number of accounts before starting; a broad discovery request alone does not imply a full audience audit or paid contact extraction. |
+| “The search returned nothing” | Check readiness, effective filters and settlement. For a settled empty batch, explain what was returned and use free preparation to diagnose a possible change. Preserve hard conditions and the user's keyword and tag choices. Try another paid direction only within an authorized search plan. |
+| Submission or a paid lookup times out | Use the existing task, batch, request ID or idempotency key for recovery where supported. If a paid lookup has no supported recovery route and its charge is unclear, report the uncertainty and leave the evidence pending before any paid retry. |
+| “This is spending too much” or “Why is this so slow?” | Pause new paid submissions and stop dispatching pending paid lookups. Read already-submitted task results and settlement for free. Explain what each charge bought and present the usable results already collected. Resume paid work when the user confirms they want to continue. |
+| The agent is about to run a loop | Deduplicate first, cap the number of eligible accounts by the approved amount, and compute the maximum total for the entire loop before the first call. A small per-call charge can become the largest cost of the task. |
+
+Example user wording the agent should honor:
+
+- “At most 5 credits total. Read saved results and give me one quoted search
+  batch. Show the shortlist and its clickable profile links before expanding.”
+- “Screen from the search results first. Spend up to 1 credit on missing
+  evidence for genuinely promising candidates. Return the rest as pending.”
+- “Show me the proposed keywords and tags first. Wait for my selection
+  before starting Fast or Standard search. You can choose if I say so.”
+- “If we're short, return the verified results, actual charges, pending
+  reservations and the reason for the shortfall. Stop paid work at the cap.”
+
 ## V2 search billing
 
 `search-v2` and `search-next` reserve the server quote (same rules as the web app),

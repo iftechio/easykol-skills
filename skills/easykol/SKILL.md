@@ -29,6 +29,7 @@ directly or after export, and to prepare outreach copy when requested.
 | Manage templates, connected mailboxes and follow-ups. Prepare your own copy or use your AI to interpret replies. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
 | Import recipients, send batches, monitor sent mail and inbox, or bind a mailbox. | [Recipient import](references/email-web.md#import-a-recipient-list) and [email web workflow](references/email-web.md) |
 | Read saved placement metrics or automate a Feishu Bitable. | [Tracked placements](references/tracked-videos.md) or [Feishu workflow](references/feishu-workflow.md) |
+| Enterprise admin: diagnose team credit burn, check who spent credits, verify Web vs. AI/Skill API usage, or adjust member daily limits (`谁消耗了积分`, `积分消耗太快`, `团队用量分析`, `是不是 AI/Skill 烧的`, `每日限额`, `credit burn`, `admin usage`, `team quota`). | [Enterprise admin usage analytics](references/enterprise-usage.md) |
 
 ## Set up access
 

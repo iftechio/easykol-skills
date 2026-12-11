@@ -552,6 +552,23 @@ Poll a KOL search task. When `status=COMPLETED`, returns `total` and `data`. Pol
 
 ---
 
+## Enterprise Admin Usage & Daily Limits
+
+All four endpoints under `/external/v1/enterprise` cost **0 AI credits** and require an **enterprise administrator** account. Non-admin callers receive HTTP `403`.
+
+- `GET /external/v1/enterprise/usage-summary`: Team pool balance, runway, daily trend, channel breakdown (`byChannel`), member leaderboard (`byMember`), feature breakdown (`byFeature`), `apiActivity`, and `anomalies`.
+  - Query params: `days` (`1..90`, mutually exclusive with `from`/`to`), `from`/`to` (`YYYY-MM-DD`, max span 90 days), `member` (`userId` or email), `source` (`all` | `web` | `api`, default `all`), `limit` (`1..50`, default `10`), `timezone` (IANA timezone, e.g. `Asia/Shanghai`).
+- `GET /external/v1/enterprise/usage-events`: Itemized credit-burn events for drilling into spikes and high-cost tasks.
+  - Query params: `days` (`1..90`) or `from`/`to` (`YYYY-MM-DD`), `member`, `feature`, `source` (`all` | `web` | `api`), `minCredits` (`>= 0`), `sort` (`highest_cost` | `recent`, default `highest_cost`), `page` (`>= 1`), `pageSize` (`1..100`), `timezone`.
+- `GET /external/v1/enterprise/members`: Lists enterprise members, window spend, and current daily credit limits (`defaultMemberDailyLimitCredits`, `pagination`, `items`).
+  - Query params: `days` (`1..90`), `email`, `page` (`>= 1`), `pageSize` (`1..100`).
+- `PUT /external/v1/enterprise/members/:userId/daily-limit`: Sets or resets a member's daily AI credit limit.
+  - Body: `{ enabled: true, dailyLimitCredits }` (`-1` for unlimited, or `>= 0` in AI credits with at most 1 decimal place; `0` freezes spend), or `{ enabled: false }` to revert to the enterprise default daily limit.
+
+See [Enterprise admin usage analytics](../skills/easykol/references/enterprise-usage.md) for the CLI commands (`enterprise-usage-summary`, `enterprise-usage-events`, `enterprise-members`, `enterprise-member-limit-set`) and confirmation rules.
+
+---
+
 ## Error Handling
 
 Use the [response status table](../skills/easykol/references/error-codes.md#external-api-response-status-codes)

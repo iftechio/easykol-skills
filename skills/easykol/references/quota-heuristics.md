@@ -78,6 +78,10 @@ a refund is final only when settlement.pending=false.
 | [Lite Audience for TikTok, Instagram and YouTube](lite-audience.md) | **0.1 AI credits per successful uncached creator when billing is enabled** | Verify live pricing before submitting. Ten successful uncached creators cost 1 credit. Cached and failed items are free. |
 | `audience` | **1 / 2 / 6 AI credits** | The default is 2×. A free quota read verifies deployment support for 1× or 6× before submission. Recent results at the same or a higher tier can be reused for free. |
 | `audience-result` | 0 | Read an existing audience task by ID |
+| `enterprise-usage-summary` | free | Enterprise admin only: team pool, runway, channel split, top members, features, API activity and anomalies |
+| `enterprise-usage-events` | free | Enterprise admin only: itemized credit-burn events sorted by cost or recency |
+| `enterprise-members` | free | Enterprise admin only: list members, window spend and current daily credit limits |
+| `enterprise-member-limit-set` | free | Enterprise admin only: set or reset a member daily AI credit limit (`--confirm-limit-change` required) |
 
 ## Existing helper calls
 

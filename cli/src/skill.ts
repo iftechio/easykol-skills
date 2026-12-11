@@ -35,8 +35,23 @@ async function main() {
     if (!match) throw new Error(`Unsupported option definition: ${option.flags}`)
     options[match[1]] = { type: match[2] ? 'string' : 'boolean' }
   }
+  const normalizedArgs: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (
+      arg.startsWith('--') &&
+      !arg.includes('=') &&
+      options[arg.slice(2)]?.type === 'string' &&
+      i + 1 < args.length &&
+      /^-\d+(?:\.\d+)?$/.test(args[i + 1])
+    ) {
+      normalizedArgs.push(`${arg}=${args[++i]}`)
+    } else {
+      normalizedArgs.push(arg)
+    }
+  }
   let values
-  try { values = parseArgs({ args, options, strict: true, allowPositionals: false }).values }
+  try { values = parseArgs({ args: normalizedArgs, options, strict: true, allowPositionals: false }).values }
   catch (error: any) { fail(EXIT.PARAMS, error.message) }
   const opts: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(values)) {

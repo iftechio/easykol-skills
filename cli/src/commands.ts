@@ -4,6 +4,7 @@ import { DISCOVERY_COMMANDS } from './discovery'
 import { HASHTAG_COMMANDS } from './hashtag-discovery'
 import { EMAIL_COMMANDS } from './email'
 import { CREATOR_WORKFLOW_COMMANDS } from './creator-workflows'
+import { ENTERPRISE_USAGE_COMMANDS } from './enterprise-usage'
 import {
   apiCall,
   apiRequest,
@@ -601,6 +602,7 @@ export const API_COMMANDS: CommandDef[] = [
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
+  ...ENTERPRISE_USAGE_COMMANDS,
 ]
 
 /** schema-friendly view of a command (no handler). */

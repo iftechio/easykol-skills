@@ -132,7 +132,8 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
   const cfg = loadConfig()
   if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.', {
-      hint: 'Configure your API key and email first',
+      url: 'https://app.easykol.com/settings/api-docs',
+      hint: 'API keys require a Paid, Team, or Trial plan. Free users can ask product/onboarding questions from Skill docs without an API key, or run email-check --free-trial.',
     })
   }
   const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE

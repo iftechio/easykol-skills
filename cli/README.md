@@ -5,7 +5,8 @@ EasyKOL 的独立命令行客户端。通过 Codex、Cursor 或 Claude Code 使�
 ## 前置条件
 
 - Node.js 18+
-- EasyKOL API Key（登录 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery) 生成）
+- **免 Key 模式**：通过 Skill 询问 EasyKOL 功能、套餐与积分估算（见 `skills/easykol/references/product-guide.md`）或运行 `schema` / `doctor`，以及免费体验 10 次 `email-check --free-trial`，均**无需 API Key**。
+- **实时 API 执行**：需付费个人版、团队版或试用账号在 [app.easykol.com/settings/api-docs](https://app.easykol.com/settings/api-docs)（或 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery)）生成 EasyKOL API Key（**免费个人版账号无法生成 API Key**）。
 
 ## 从源码使用当前版本
 

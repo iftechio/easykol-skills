@@ -88,7 +88,8 @@ async function apiFetch(opts) {
   const cfg = loadConfig();
   if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.", {
-      hint: "Configure your API key and email first"
+      url: "https://app.easykol.com/settings/api-docs",
+      hint: "API keys require a Paid, Team, or Trial plan. Free users can ask product/onboarding questions from Skill docs without an API key, or run email-check --free-trial."
     });
   }
   const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
@@ -2861,7 +2862,15 @@ async function main() {
       hasApiKey: Boolean(cfg.apiKey),
       hasEmail: Boolean(cfg.email),
       apiBase: apiBase2,
-      reachable
+      reachable,
+      ...!cfg.apiKey ? {
+        hint: "No API key configured. Free users can ask product/onboarding questions from Skill docs without an API key or run email-check --free-trial; live data commands require an API key from a Paid, Team, or Trial plan.",
+        nextSteps: [
+          "Free Q&A: Ask your AI about EasyKOL features, plans, pricing, or workflows (no API key needed).",
+          "Free trial tool: Run email-check-authorize and email-check --free-trial for 10 free email checks.",
+          "Live data API: Generate an API key at https://app.easykol.com/settings/api-docs (Paid/Team/Trial plan) and run auth --key-stdin --email <email>."
+        ]
+      } : {}
     });
   }
   const command2 = commands2.find((c) => c.name === name);

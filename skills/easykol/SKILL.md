@@ -1,10 +1,10 @@
 ---
 name: easykol
 description: >-
-  Get EasyKOL creator, recent-post, audience, contact and placement data for
-  YouTube, TikTok and Instagram. Find creators, run Lite Audience screening,
-  manage or export lists, and use the authorized EasyKOL outreach workflow
-  to send and monitor email. The user's own AI analyzes the data and prepares
+  Answer EasyKOL product, onboarding, workflow, pricing, and free-vs-paid plan
+  questions without an API key, or run live YouTube, TikTok and Instagram
+  creator discovery, vetting, Lite Audience screening, list exports and
+  authorized outreach workflows. The user's own AI analyzes data and prepares
   outreach copy. Also supports Feishu Bitable metric backfill.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
@@ -19,6 +19,7 @@ directly or after export, and to prepare outreach copy when requested.
 
 | User goal | Start here |
 |---|---|
+| Learn what EasyKOL does, onboard, compare Web/Extension/Skill, check free vs. paid plans, or estimate AI credit costs (no API key needed). | [EasyKOL product guide & plans](references/product-guide.md) |
 | Find creators by brief, keyword, tag or a similar account. Continue a search or export results. | [Creator discovery and search results](references/search-workflow.md) |
 | Collect creators from platform keywords, hashtags, sounds, followers or following, or start a background full crawl. | [Crawler workflows](references/crawlers.md) |
 | Profile a creator, check recent posts, find contact email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
@@ -30,24 +31,23 @@ directly or after export, and to prepare outreach copy when requested.
 | Import recipients, send batches, monitor sent mail and inbox, or bind a mailbox. | [Recipient import](references/email-web.md#import-a-recipient-list) and [email web workflow](references/email-web.md) |
 | Read saved placement metrics or automate a Feishu Bitable. | [Tracked placements](references/tracked-videos.md) or [Feishu workflow](references/feishu-workflow.md) |
 
-## Set up access
+## Set up access (Two-Mode Usage Model)
 
-For API work, use Node.js 18.3+ and `node "{baseDir}/scripts/api.cjs" <command>`.
-`{baseDir}` is the installed Skill directory. Run `doctor` to check the setup,
-then `quota` to verify the account and balance. For exact parameters, run
-`schema <command>`; `schema --all` lists the full command tree. Use the [API
-response status codes](references/error-codes.md#external-api-response-status-codes)
-for HTTP and business outcomes.
+This Skill supports two distinct modes—check which mode the user needs before requesting credentials:
 
-Reuse `~/.easykol/config.json` or `EASYKOL_CONFIG_DIR` when it belongs to the
-intended account. If credentials are missing, pipe the user's key into
-`auth --key-stdin --email <email>`. Keep secrets out of command arguments,
-source files and user-facing output. Update this Skill from its installation
-source to update the bundled helper and references together.
+1. **Mode 1 — Key-less Product Guide & Onboarding Q&A (Free for ALL users, 0 credits):**
+   - Triggered when the user asks what EasyKOL does, how to get started, free vs. paid plan differences and pricing, how AI credits work, which surface (Web / Browser Extension / Skill & API) fits their workflow, or what commands/flags exist (`node "{baseDir}/scripts/api.cjs" schema --all`).
+   - **CRITICAL RULE:** Do **NOT** require an API Key, do **NOT** run `quota`, and do **NOT** block on `auth --key-stdin` for Mode 1 questions. Answer directly from [the product guide](references/product-guide.md), [pricing rules](references/quota-heuristics.md), the other `references/*.md` guides, and `schema --all`.
+   - For a key-less backend trial utility, free accounts can also run **10 free email quality checks** via `email-check-authorize` + `email-check --free-trial` (see [email checks](references/email.md#check-an-email-before-sending)).
 
-For web workflows, verify the signed-in account and use the documented page.
-Feishu automation has its own browser setup.
-Use the appropriate route before requesting credentials.
+2. **Mode 2 — Live Data Execution & Automation (Requires API Key: Paid Personal / Team / Trial):**
+   - Triggered only when the user asks to execute live creator search, profile/video/audience lookups, email extraction, crawler tasks, favorites, or outreach sending.
+   - Use Node.js 18.3+ and `node "{baseDir}/scripts/api.cjs" <command>` (`{baseDir}` is the installed Skill directory). Run `doctor` to check setup, then `quota` to verify account and balance. For exact parameters, run `schema <command>`; `schema --all` lists the full command tree. Use [API response status codes](references/error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
+   - **API Key Eligibility:** Generating a personal API Key at `https://app.easykol.com/settings/api-docs` (or `/settings/quotaQuery`) requires a **Paid Personal, Paid Team/Enterprise, or Trial** account. **Free Personal accounts cannot generate an API Key.**
+   - Reuse `~/.easykol/config.json` or `EASYKOL_CONFIG_DIR` when it belongs to the intended account. If credentials are missing, pipe the user's key into `auth --key-stdin --email <email>`. Keep secrets out of command arguments, source files and user-facing output.
+   - **Free-Account Fallback:** If the user says they are on a Free account or cannot obtain an API Key, **stop asking for `auth --key-stdin`**. Explain that the Skill is already ready for free product/onboarding Q&A, summarize what they can use immediately (Mode 1 Q&A, Web free trial with 3.0 starter credits, and 10 free `email-check --free-trial` checks), and share upgrade options (Personal ¥300/mo or $50/mo; Paid Team ¥2,200/yr or ¥22,000/yr) when they are ready for live Agent execution.
+
+For web workflows (Lite Audience, Batch Send, Inbox, Mailbox OAuth), verify the signed-in account and use the documented page. Feishu automation has its own browser setup. Use the appropriate route before requesting credentials.
 
 ## Quote paid work before submitting
 

@@ -230,9 +230,14 @@ Re-run the install command from the same GitHub source to update `SKILL.md`, all
 
 Install the Skill only. It ships [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs), a self-contained, zero-dependency API transport requiring only **Node.js 18.3+**. No global `easykol` command, npm package installation, npm publication, or npm login is needed.
 
-### Setup
+### Two-Mode Usage Model (Free Q&A vs. Live API Execution)
 
-1. **Get your EasyKOL API Key** from [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery).
+- **Mode 1 — Key-less Product Guide & Onboarding Q&A (Free for ALL users, 0 credits):** Install the Skill on any account (including **Free Personal**) and immediately ask your AI about EasyKOL features, Web/Extension/Skill workflows, pricing, free vs. paid plans, or CLI schemas—**no API Key required**. Free accounts can also run **10 free email quality checks** via `email-check --free-trial` (`email-check-authorize`).
+- **Mode 2 — Live Data Execution & Automation (Requires Paid/Team/Trial API Key):** Running live creator search, profile/video/audience lookups, email extraction, crawlers, or outreach sending requires a personal API Key. **Free Personal accounts cannot generate an API Key** (upgrade to Personal BASIC ¥300/mo or $50/mo, or Paid Team ¥2,200/yr or ¥22,000/yr).
+
+### Setup (For Mode 2 Live API Execution)
+
+1. **Get your EasyKOL API Key** from [app.easykol.com/settings/api-docs](https://app.easykol.com/settings/api-docs) (or [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery)) on a Paid Personal, Team/Enterprise, or Trial account.
 2. **Ask your agent to configure credentials** (or run the bundled script yourself). Existing `~/.easykol/config.json` (or `EASYKOL_CONFIG_DIR`) credentials and saved search journals are automatically reused:
 
    ```bash

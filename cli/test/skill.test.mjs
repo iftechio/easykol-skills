@@ -196,3 +196,38 @@ test('video analysis prints the recovery ID and can read the report after a lost
   assert.deepEqual(JSON.parse(normal.stdout).data, { ...report, pricePoints: 0.5 })
   assert.deepEqual(requests.map((req) => req.method), ['POST', 'GET'])
 })
+
+test('doctor and unauthenticated calls surface free-tier guidance and product-guide.md is wired in SKILL.md', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-free-guidance-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const entry = process.env.EASYKOL_TEST_ENTRY
+    || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const run = (args) => spawnSync(process.execPath, [entry, ...args], {
+    env: { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: 'http://127.0.0.1:1' },
+    encoding: 'utf8',
+  })
+
+  const doc = run(['doctor'])
+  assert.equal(doc.status, 0, doc.stderr)
+  const docData = JSON.parse(doc.stdout).data
+  assert.equal(docData.hasApiKey, false)
+  assert.match(docData.hint, /product\/onboarding questions/i)
+  assert.ok(Array.isArray(docData.nextSteps) && docData.nextSteps.length >= 3)
+
+  const quota = run(['quota'])
+  assert.equal(quota.status, 2)
+  const quotaOut = JSON.parse(quota.stdout)
+  assert.equal(quotaOut.status, 'error')
+  assert.equal(quotaOut.error.code, 2)
+  assert.equal(quotaOut.action.url, 'https://app.easykol.com/settings/api-docs')
+  assert.match(quotaOut.action.hint, /Paid, Team, or Trial/i)
+  assert.match(quotaOut.action.hint, /email-check --free-trial/i)
+
+  const skillMd = readFileSync(new URL('../../skills/easykol/SKILL.md', import.meta.url), 'utf8')
+  const guideMd = readFileSync(new URL('../../skills/easykol/references/product-guide.md', import.meta.url), 'utf8')
+  assert.match(skillMd, /references\/product-guide\.md/)
+  assert.match(skillMd, /Mode 1/)
+  assert.match(skillMd, /Mode 2/)
+  assert.match(guideMd, /Free Personal/)
+  assert.match(guideMd, /email-check --free-trial/)
+})

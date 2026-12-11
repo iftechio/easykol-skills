@@ -23,8 +23,24 @@ async function main() {
     try {
       reachable = (await fetch(apiBase, { method: 'HEAD', signal: AbortSignal.timeout(10_000) })).status < 500
     } catch { /* Report connectivity without invoking installers or registries. */ }
-    return emit({ runtime: 'skill', node: process.version, nodeOk: Number(process.versions.node.split('.')[0]) > 18 || (Number(process.versions.node.split('.')[0]) === 18 && Number(process.versions.node.split('.')[1]) >= 3),
-      configPath: CONFIG_PATH, hasApiKey: Boolean(cfg.apiKey), hasEmail: Boolean(cfg.email), apiBase, reachable })
+    return emit({
+      runtime: 'skill',
+      node: process.version,
+      nodeOk: Number(process.versions.node.split('.')[0]) > 18 || (Number(process.versions.node.split('.')[0]) === 18 && Number(process.versions.node.split('.')[1]) >= 3),
+      configPath: CONFIG_PATH,
+      hasApiKey: Boolean(cfg.apiKey),
+      hasEmail: Boolean(cfg.email),
+      apiBase,
+      reachable,
+      ...(!cfg.apiKey ? {
+        hint: 'No API key configured. Free users can ask product/onboarding questions from Skill docs without an API key or run email-check --free-trial; live data commands require an API key from a Paid, Team, or Trial plan.',
+        nextSteps: [
+          'Free Q&A: Ask your AI about EasyKOL features, plans, pricing, or workflows (no API key needed).',
+          'Free trial tool: Run email-check-authorize and email-check --free-trial for 10 free email checks.',
+          'Live data API: Generate an API key at https://app.easykol.com/settings/api-docs (Paid/Team/Trial plan) and run auth --key-stdin --email <email>.',
+        ],
+      } : {}),
+    })
   }
   const command = commands.find((c) => c.name === name)
   if (!command) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`)

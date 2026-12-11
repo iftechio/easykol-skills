@@ -42,6 +42,14 @@ export const TOOL_COMMANDS: CommandDef[] = [
         hasEmail: Boolean(cfg.email),
         apiBase: base,
         reachable,
+        ...(!cfg.apiKey ? {
+          hint: 'No API key configured. Free users can ask product/onboarding questions from Skill docs without an API key or run email-check --free-trial; live data commands require an API key from a Paid, Team, or Trial plan.',
+          nextSteps: [
+            'Free Q&A: Ask your AI about EasyKOL features, plans, pricing, or workflows (no API key needed).',
+            'Free trial tool: Run email-check-authorize and email-check --free-trial for 10 free email checks.',
+            'Live data API: Generate an API key at https://app.easykol.com/settings/api-docs (Paid/Team/Trial plan) and run auth --key-stdin --email <email>.',
+          ],
+        } : {}),
       })
     },
   },

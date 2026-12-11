@@ -229,9 +229,14 @@ claude plugin install easykol@easykol
 
 仅安装本 Skill 即可使用。技能内置独立脚本 [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs)，只需 **Node.js 18.3+**，无需全局安装 `easykol` CLI，无需 npm 发布或登录 npm。
 
-### 首次配置
+### 双模式使用说明（免 Key 产品问答 vs 付费实时执行）
 
-1. **获取 EasyKOL API Key**：前往 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery) 生成个人 API Key。
+- **模式 1 — 免 Key 产品功能指南与新手问答（所有用户免费，0 积分）**：包括**免费个人版**在内的所有用户安装本 Skill 后，无需配置 API Key，即可直接向自己的 AI（Codex / Claude Code / Cursor 等）提问 EasyKOL 全部功能、网页端/插件/Skill 选型、免费版与付费版权益对比、积分估算和命令行参数。免费账号还可通过 `email-check --free-trial`（`email-check-authorize` 浏览器设备授权）免费体验 **10 次发信前邮件质量检测**。
+- **模式 2 — 实时数据执行与自动化（需付费版/团队版/试用账号 API Key）**：仅当需要 Agent 执行实时达人搜索、达人详情/受众/视频分析、邮箱提取、爬虫或邮件发送时，才需要配置 API Key。**免费个人版账号无法生成 API Key**（如需开启实时 Agent 执行，可升级个人版 ¥300/月 或付费团队版 ¥2,200/年、¥22,000/年）。
+
+### 首次配置（仅模式 2 实时调用需要）
+
+1. **获取 EasyKOL API Key**：使用付费个人版、付费团队/企业版或试用账号前往 [app.easykol.com/settings/api-docs](https://app.easykol.com/settings/api-docs)（或 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery)）生成个人 API Key。
 2. **安全写入凭据**：可让 Agent 读取已安装的 `SKILL.md` 协助配置，或手动通过标准输入写入（已有的 `~/.easykol/config.json` 与历史搜索日志会自动复用）：
 
    ```bash

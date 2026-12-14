@@ -49,16 +49,23 @@ For web workflows, verify the signed-in account and use the documented page.
 Feishu automation has its own browser setup.
 Use the appropriate route before requesting credentials.
 
-## Quote paid work before submitting
+## Ask for the user's AI credit budget before paid work
 
-Read [pricing and settlement rules](references/quota-heuristics.md). Tell the
-user which step can charge, the current quote or maximum estimate, and how
-many creators or calls it covers. Check the balance when relevant. Reuse
-approval within its scope and ask before exceeding the approved scope or spend.
+Before starting any paid command, run `quota` (free) to see the current balance,
+then **ask the user how many AI credits they want to spend on this task**. Only
+after the user states a concrete number, lock that server-enforced ceiling with
+`budget-start --points <N>`. Never invent a budget number on the user's behalf.
 
-Treat a budget as a ceiling. Before any paid loop or new batch, account for
-settled charges, open reservations and the entire next stage's maximum quote.
-Follow the [spending scenarios](references/quota-heuristics.md#instructions-for-common-spending-decisions).
+Read [pricing and settlement rules](references/quota-heuristics.md). The backend
+tracks every paid call against the active `budgetId` and hard-stops with exit 8
+(`EXTERNAL_BUDGET_EXCEEDED`) before any call that would exceed the user's stated
+limit. When the budget is reached, stop immediately, deliver the results already
+collected, report spent vs. budget, and ask whether the user wants to add more
+credits (`budget-topup --points <N>`). When the task finishes, run `budget-close`
+so the next task always asks the user again.
+
+Treat the user's stated budget as a hard ceiling. Follow the
+[spending scenarios](references/quota-heuristics.md#instructions-for-common-spending-decisions).
 If the user questions spending or speed, pause new paid work and recover
 existing results before proposing any additional charge.
 

@@ -28,8 +28,50 @@ export const DEFAULT_SEARCH_SESSION_BUDGET = 50
 
 export const CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || join(homedir(), '.easykol')
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json')
+export const ACTIVE_BUDGET_PATH = join(CONFIG_DIR, 'active-budget.json')
 const SEARCH_SESSION_PATH = join(CONFIG_DIR, 'search-session.json')
 const SEARCH_SESSION_TTL_MS = 2 * 60 * 60 * 1000
+
+export interface ActiveBudgetState {
+  budgetId: string
+  status: 'ACTIVE' | 'EXHAUSTED' | 'CLOSED'
+  label: string | null
+  maxPoints: number
+  spentPoints: number
+  reservedPoints: number
+  remainingPoints: number
+  createdAt?: string
+  updatedAt?: string
+  expiresAt?: string
+  apiBase?: string
+}
+
+export function currentApiBase(): string {
+  return process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE
+}
+
+export function loadActiveBudget(): ActiveBudgetState | null {
+  try {
+    if (!existsSync(ACTIVE_BUDGET_PATH)) return null
+    const state = JSON.parse(readFileSync(ACTIVE_BUDGET_PATH, 'utf8')) as ActiveBudgetState
+    if (!state?.budgetId) return null
+    if (state.apiBase && state.apiBase !== currentApiBase()) return null
+    if (state.expiresAt && Date.now() > Date.parse(state.expiresAt)) return null
+    return state
+  } catch {
+    return null
+  }
+}
+
+export function saveActiveBudget(state: ActiveBudgetState): void {
+  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 })
+  const payload: ActiveBudgetState = { ...state, apiBase: state.apiBase || currentApiBase() }
+  writeFileSync(ACTIVE_BUDGET_PATH, JSON.stringify(payload, null, 2), { mode: 0o600 })
+}
+
+export function clearActiveBudget(): void {
+  rmSync(ACTIVE_BUDGET_PATH, { force: true })
+}
 
 interface SearchSessionState {
   startedAt: number
@@ -128,6 +170,71 @@ function isDiscoveryCharge({ method, path }: CallOptions): boolean {
   )
 }
 
+export function isBillableApiCall(opts: CallOptions): boolean {
+  const method = (opts.method || 'GET').toUpperCase()
+  const version = opts.version ?? 1
+  const path = opts.path
+
+  if (version === 2) {
+    return (
+      method === 'POST' &&
+      (path === '/intelligent-search' || /^\/intelligent-search\/[^/]+\/next$/.test(path))
+    )
+  }
+
+  if (method === 'GET') {
+    return path === '/kol' || path === '/video'
+  }
+  if (method !== 'POST') return false
+
+  if (path === '/email/check') {
+    const body = opts.body as { maxCostPoints?: unknown } | undefined
+    return body?.maxCostPoints !== 0
+  }
+
+  return (
+    path === '/similar' ||
+    path === '/kol-emails' ||
+    path === '/intelligent-search' ||
+    path === '/web-search' ||
+    path === '/audience' ||
+    path === '/fake-followers' ||
+    path === '/ai-video-analysis' ||
+    path === '/creators/recent-posts' ||
+    path === '/creators/by-email' ||
+    path === '/email/draft' ||
+    path === '/source-discovery' ||
+    path === '/source-discovery/tasks' ||
+    path === '/full-discovery' ||
+    path === '/full-discovery/tasks' ||
+    /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path) ||
+    /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path)
+  )
+}
+
+function syncBudgetFromHeaders(res: Response): void {
+  const budgetId = res.headers.get('x-budget-id')
+  if (!budgetId) return
+  const existing = loadActiveBudget()
+  const statusRaw = (res.headers.get('x-budget-status') || existing?.status || 'ACTIVE') as ActiveBudgetState['status']
+  const maxPoints = Number(res.headers.get('x-budget-max-points'))
+  const spentPoints = Number(res.headers.get('x-budget-spent-points'))
+  const remainingPoints = Number(res.headers.get('x-budget-remaining-points'))
+  if (!Number.isFinite(maxPoints) || !Number.isFinite(spentPoints) || !Number.isFinite(remainingPoints)) return
+  saveActiveBudget({
+    budgetId,
+    status: statusRaw,
+    label: existing?.budgetId === budgetId ? existing.label : null,
+    maxPoints,
+    spentPoints,
+    reservedPoints: 0,
+    remainingPoints,
+    createdAt: existing?.budgetId === budgetId ? existing.createdAt : undefined,
+    updatedAt: new Date().toISOString(),
+    expiresAt: existing?.budgetId === budgetId ? existing.expiresAt : undefined,
+  })
+}
+
 async function apiFetch(opts: CallOptions): Promise<Response> {
   const cfg = loadConfig()
   if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
@@ -135,7 +242,31 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       hint: 'Configure your API key and email first',
     })
   }
-  const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE
+  const base = currentApiBase()
+
+  const activeBudget = loadActiveBudget()
+  const billable = isBillableApiCall(opts)
+  if (billable) {
+    if (!activeBudget || activeBudget.status === 'CLOSED') {
+      fail(
+        EXIT.BUDGET,
+        'No active user budget. Ask the user how many AI credits they want to spend on this task, then run `budget-start --points <N>`.',
+        {
+          hint: 'Ask the user for their AI credit budget first, then run budget-start --points <N>',
+        },
+      )
+    }
+    if (activeBudget.remainingPoints <= 0) {
+      fail(
+        EXIT.BUDGET,
+        `Active budget (${activeBudget.budgetId}) reached its limit: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits. Ask the user if they want to add more credits, then run \`budget-topup --points <N>\` or \`budget-close\`.`,
+        {
+          hint: 'Budget reached — deliver current results and ask user whether to top up',
+        },
+      )
+    }
+  }
+
   const qs = opts.query
     ? '?' +
       Object.entries(opts.query)
@@ -149,10 +280,18 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
     ? { Authorization: `Bearer ${opts.emailTrialBearer}` }
     : { 'ek-api-key': cfg.apiKey as string, 'ek-api-email': cfg.email as string }
 
+  const budgetHeaders: Record<string, string> = {
+    'x-easykol-client': 'skill',
+    ...(activeBudget && activeBudget.status !== 'CLOSED'
+      ? { 'x-easykol-budget-id': activeBudget.budgetId }
+      : {}),
+  }
+
   return fetch(url, {
     method: opts.method || 'GET',
     headers: {
       ...authorization,
+      ...budgetHeaders,
       'content-type': 'application/json',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -193,6 +332,8 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     }
   }
 
+  syncBudgetFromHeaders(res)
+
   let text: string
   try {
     text = await res.text()
@@ -228,6 +369,44 @@ export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
 export function failHttp(base: string, r: RawResult): never {
   if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`)
   const msg = r.json?.message || r.json?.error || `Request failed (HTTP ${r.status})`
+  const errCode = r.json?.statusCode ?? r.json?.code
+  const errName = r.json?.error
+  if (
+    errCode === 3951 ||
+    errCode === 3952 ||
+    errCode === 3953 ||
+    errCode === 3954 ||
+    errName === 'EXTERNAL_BUDGET_REQUIRED' ||
+    errName === 'EXTERNAL_BUDGET_NOT_FOUND' ||
+    errName === 'EXTERNAL_BUDGET_CLOSED' ||
+    errName === 'EXTERNAL_BUDGET_EXCEEDED'
+  ) {
+    if (errCode === 3952 || errCode === 3953 || errName === 'EXTERNAL_BUDGET_NOT_FOUND' || errName === 'EXTERNAL_BUDGET_CLOSED') {
+      clearActiveBudget()
+    } else if ((errCode === 3954 || errName === 'EXTERNAL_BUDGET_EXCEEDED') && r.json?.data?.budgetId) {
+      const d = r.json.data
+      const existing = loadActiveBudget()
+      const sameExisting = existing && existing.budgetId === d.budgetId ? existing : null
+      saveActiveBudget({
+        budgetId: String(d.budgetId),
+        status: Number(d.remainingPoints) <= 0 ? 'EXHAUSTED' : 'ACTIVE',
+        label: sameExisting ? sameExisting.label : null,
+        maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
+        spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
+        reservedPoints: Number(d.reservedPoints ?? 0),
+        remainingPoints: Number(d.remainingPoints ?? 0),
+        createdAt: sameExisting ? sameExisting.createdAt : undefined,
+        updatedAt: new Date().toISOString(),
+        expiresAt: sameExisting ? sameExisting.expiresAt : undefined,
+      })
+    }
+    fail(EXIT.BUDGET, msg, {
+      hint:
+        errCode === 3954 || errName === 'EXTERNAL_BUDGET_EXCEEDED'
+          ? 'Approved budget reached — stop paid work, deliver existing results, and ask user whether to run budget-topup --points <N>'
+          : 'Ask the user how many AI credits they want to spend, then run budget-start --points <N>',
+    })
+  }
   const lower = String(msg).toLowerCase()
   if (r.status === 401) fail(EXIT.UNAUTH, msg)
   if (r.status === 429) fail(EXIT.RATELIMIT, msg)

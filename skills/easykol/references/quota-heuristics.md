@@ -2,17 +2,14 @@
 
 EasyKOL bills against your membership quota (same credits as the web app).
 
-## Keep paid work within the user's budget
+## Keep paid work within the user's server-enforced budget
 
-A quoted batch or a named operation defines spend scope. A credit balance
-shows available funds. Treat a budget ceiling as a limit. Before each paid
-stage, account for settled net charges, outstanding reservations and the
-maximum incremental charge, including each call in a loop or parallel batch.
-Leave pending reservations in the total until settlement confirms the refund.
-Run only within the authorized scope and stop when the requested outcome is
-satisfied, when the user pauses paid work, or when the next stage would exceed
-the remaining authorization. Include the fee, result count and remaining
-authorized budget when reporting a partial delivery.
+Every paid Skill task starts with the user's explicit credit limit:
+1. Run `quota` (free) and ask the user: **"How many AI credits do you want to spend on this task?"** (include relevant unit prices so the user can pick a number).
+2. Only after the user gives a number, run `budget-start --points <N>` (free). Never fabricate a budget number without explicit user approval.
+3. Every paid CLI command automatically sends `X-EasyKOL-Budget-Id` to the server. The server atomically reserves and settles actual charges (cached free reuses charge 0; async zero-result refunds restore the budget) and blocks with HTTP `429` (`EXTERNAL_BUDGET_EXCEEDED`, CLI exit 8) before exceeding the ceiling.
+4. When the budget is reached, stop immediately, deliver all usable results already collected, report spent vs. approved credits, and ask if the user wants to run `budget-topup --points <N>`.
+5. Run `budget-close` when delivering final results so the next task always asks the user for a fresh budget.
 
 ## Instructions for common spending decisions
 
@@ -57,6 +54,7 @@ a refund is final only when settlement.pending=false.
 | `doctor` | free | Local + connectivity check |
 | `auth` | free | Saves API key and email |
 | `quota` | free | Shows remaining credits |
+| `budget-start` / `budget-status` / `budget-topup` / `budget-close` | free | Manages the user-approved server-enforced AI credit budget for the current task |
 | `schema` / `exit-codes` | free | API helper self-description |
 | `parse-v2` | free | Mode-specific preparation and task-point quote |
 | `more-words` | free | More keyword suggestions |

@@ -98,6 +98,19 @@ async function harness(t, response = "success", redirectTarget = "/redirected") 
       apiBase: base,
     }),
   );
+  writeFileSync(
+    join(dir, "active-budget.json"),
+    JSON.stringify({
+      budgetId: "bgt_fixture",
+      status: "ACTIVE",
+      label: null,
+      maxPoints: 1000,
+      spentPoints: 0,
+      reservedPoints: 0,
+      remainingPoints: 1000,
+      apiBase: base,
+    }),
+  );
   const bodyPath = join(dir, "body.json");
   writeFileSync(
     bodyPath,

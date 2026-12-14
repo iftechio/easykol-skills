@@ -50,7 +50,7 @@ program
       5: 'network error',
       6: 'bad parameters',
       7: 'rate limited',
-      8: 'user budget required or reached — ask the user how many AI credits they want to spend, then run budget-start or budget-topup',
+      8: 'search session budget exceeded — ask user, then retry with --confirm-spend',
     })
   })
 

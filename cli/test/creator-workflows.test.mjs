@@ -29,6 +29,7 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
     rmSync(folder, { recursive: true, force: true })
   })
   writeFileSync(join(folder, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'fixture@example.com' }))
+  writeFileSync(join(folder, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const entry = process.env.EASYKOL_TEST_ENTRY || fileURLToPath(new URL('../dist/index.js', import.meta.url))
   const execute = promisify(execFile)
   const run = (...args) => execute(process.execPath, [entry, ...args], { env: {

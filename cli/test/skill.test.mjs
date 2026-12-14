@@ -61,6 +61,7 @@ test('creator lookup commands use the external inventory routes and preserve the
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'caller@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const entry = process.env.EASYKOL_TEST_ENTRY
     || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
   const execute = promisify(execFile)
@@ -108,6 +109,7 @@ test('audience reports resume by ID without submitting another analysis', async 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'test-only', email: 'test@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const entry = fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
   const execute = promisify(execFile)
   const run = (args) => execute(process.execPath, [entry, ...args], {
@@ -170,6 +172,7 @@ test('video analysis prints the recovery ID and can read the report after a lost
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'test-only', email: 'test@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const entry = fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
   const execute = promisify(execFile)
   const run = (args) => execute(process.execPath, [entry, ...args], {

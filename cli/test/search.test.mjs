@@ -165,6 +165,19 @@ async function harness(t, options = {}) {
       apiBase: base,
     }),
   )
+  writeFileSync(
+    join(dir, 'active-budget.json'),
+    JSON.stringify({
+      budgetId: 'bgt_fixture',
+      status: 'ACTIVE',
+      label: null,
+      maxPoints: 5,
+      spentPoints: 0,
+      reservedPoints: 0,
+      remainingPoints: 5,
+      apiBase: base,
+    }),
+  )
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve))
     rmSync(dir, { recursive: true, force: true })

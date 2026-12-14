@@ -13,7 +13,7 @@ The API helper signals outcome via exit code and a JSON body. Get the list with
 | 5    | `NETWORK`            | Connectivity / backend down          | For paid searches, recover the same key/task; never replace it.                   |
 | 6    | `PARAMS`             | Invalid arguments                    | Re-read `node "{baseDir}/scripts/api.cjs" schema <cmd>`; fix flags.            |
 | 7    | `RATELIMIT`          | Too many requests                    | Back off for reads. Check a write outcome before repeating it.            |
-| 8    | `BUDGET`             | Search session budget exceeded       | Stop; ask user; retry with `--confirm-spend` only if approved. |
+| 8    | `BUDGET`             | User budget required or reached      | Stop; ask the user how many AI credits they want to spend, then run `budget-start --points <N>` or `budget-topup --points <N>`. |
 
 ## Output envelope
 
@@ -53,8 +53,7 @@ accepted request alone may leave an older option unapplied.
 409 identifies a conflicting key or existing continuation. Read that task instead of
 creating a new key. Polling timeout returns the existing task with pollingTimedOut.
 
-Exit code **8** is local (API helper quote-based session budget; legacy `--limit` soft cap). It is not an HTTP
-mapping — treat it as a hard stop until the user approves more spend.
+Exit code **8** is enforced by both the API helper and the server budget guard (`3951 EXTERNAL_BUDGET_REQUIRED`, `3952 EXTERNAL_BUDGET_NOT_FOUND`, `3953 EXTERNAL_BUDGET_CLOSED`, `3954 EXTERNAL_BUDGET_EXCEEDED`). Treat it as a hard stop until the user states a budget or approves a top-up.
 
 ## External API response status codes
 

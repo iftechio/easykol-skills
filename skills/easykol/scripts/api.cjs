@@ -5,13 +5,10 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto6 = require("crypto");
+var import_node_crypto7 = require("crypto");
 
-// src/search.ts
+// src/budget.ts
 var import_node_crypto2 = require("crypto");
-var import_node_fs2 = require("fs");
-var import_node_path2 = require("path");
-var import_node_util = require("util");
 
 // src/core.ts
 var import_node_async_hooks = require("async_hooks");
@@ -36,8 +33,32 @@ var CLI_VERSION = "0.5.0";
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
 var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");
+var ACTIVE_BUDGET_PATH = (0, import_node_path.join)(CONFIG_DIR, "active-budget.json");
 var SEARCH_SESSION_PATH = (0, import_node_path.join)(CONFIG_DIR, "search-session.json");
 var SEARCH_SESSION_TTL_MS = 2 * 60 * 60 * 1e3;
+function currentApiBase() {
+  return process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE;
+}
+function loadActiveBudget() {
+  try {
+    if (!(0, import_node_fs.existsSync)(ACTIVE_BUDGET_PATH)) return null;
+    const state = JSON.parse((0, import_node_fs.readFileSync)(ACTIVE_BUDGET_PATH, "utf8"));
+    if (!state?.budgetId) return null;
+    if (state.apiBase && state.apiBase !== currentApiBase()) return null;
+    if (state.expiresAt && Date.now() > Date.parse(state.expiresAt)) return null;
+    return state;
+  } catch {
+    return null;
+  }
+}
+function saveActiveBudget(state) {
+  (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
+  const payload = { ...state, apiBase: state.apiBase || currentApiBase() };
+  (0, import_node_fs.writeFileSync)(ACTIVE_BUDGET_PATH, JSON.stringify(payload, null, 2), { mode: 384 });
+}
+function clearActiveBudget() {
+  (0, import_node_fs.rmSync)(ACTIVE_BUDGET_PATH, { force: true });
+}
 function loadConfig() {
   try {
     if (!(0, import_node_fs.existsSync)(CONFIG_PATH)) return {};
@@ -84,6 +105,127 @@ function isEmailMutation({ method = "GET", path: path2 }) {
 function isDiscoveryCharge({ method, path: path2 }) {
   return method === "POST" && (/^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2));
 }
+function isBillableApiCall(opts) {
+  const method = (opts.method || "GET").toUpperCase();
+  const version = opts.version ?? 1;
+  const path2 = opts.path;
+  if (version === 2) {
+    return method === "POST" && (path2 === "/intelligent-search" || /^\/intelligent-search\/[^/]+\/next$/.test(path2));
+  }
+  if (method === "GET") {
+    return path2 === "/kol" || path2 === "/video";
+  }
+  if (method !== "POST") return false;
+  if (path2 === "/email/check") {
+    const body2 = opts.body;
+    return body2?.maxCostPoints !== 0;
+  }
+  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
+}
+function estimateBillablePoints(opts) {
+  const method = (opts.method || "GET").toUpperCase();
+  const version = opts.version ?? 1;
+  const path2 = opts.path;
+  const body2 = opts.body || {};
+  if (version === 2) {
+    if (method !== "POST") return 0;
+    if (path2 === "/intelligent-search" || /^\/intelligent-search\/[^/]+\/next$/.test(path2)) {
+      const batchCount = Math.max(1, Math.min(10, Math.floor(Number(body2.batchCount ?? 1)) || 1));
+      const hasAdv = [
+        body2.tone,
+        body2.toneExclude,
+        body2.skinColor,
+        body2.gender,
+        body2.ageRange,
+        body2.faceOnCamera,
+        body2.formatTags,
+        body2.sceneTags,
+        body2.mainCategory,
+        body2.subCategory
+      ].some((v) => Array.isArray(v) ? v.length > 0 : v !== void 0 && v !== null && v !== "");
+      return batchCount * (hasAdv ? 2 : 1);
+    }
+    return 0;
+  }
+  if (method === "GET") {
+    if (path2 === "/kol" || path2 === "/video") return 0.02;
+    return 0;
+  }
+  if (method !== "POST") return 0;
+  if (path2 === "/email/check") return body2.maxCostPoints === 0 ? 0 : 0.01;
+  if (path2 === "/email/draft") return 0.05;
+  if (path2 === "/creators/recent-posts") return 0.1;
+  if (path2 === "/creators/by-email") {
+    const limit = Math.max(1, Math.min(20, Math.floor(Number(body2.limit ?? 20)) || 20));
+    return Math.round(limit * 100) / 1e3;
+  }
+  if (path2 === "/kol-emails") {
+    const count = (Array.isArray(body2.ttUrls) ? body2.ttUrls.length : 0) + (Array.isArray(body2.ytbUrls) ? body2.ytbUrls.length : 0) + (Array.isArray(body2.insUrls) ? body2.insUrls.length : 0);
+    return Math.max(1, Math.ceil(count / 5)) / 10;
+  }
+  if (path2 === "/ai-video-analysis") return 0.5;
+  if (path2 === "/similar") return 1;
+  if (path2 === "/fake-followers") return 2;
+  if (path2 === "/audience") {
+    const mult = Number(body2.dataMultiplier ?? 2);
+    return mult === 1 ? 1 : mult === 6 ? 6 : 2;
+  }
+  if (path2 === "/intelligent-search") {
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(body2.limit ?? 50)) || 50));
+    return limit / 10;
+  }
+  if (path2 === "/web-search") {
+    const batchCount = Math.max(1, Math.min(10, Math.floor(Number(body2.batchCount ?? 1)) || 1));
+    return batchCount;
+  }
+  if (path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2)) {
+    const maxPts = Number(body2.maxTaskPoints);
+    return Number.isFinite(maxPts) && maxPts > 0 ? maxPts : 1;
+  }
+  if (path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2)) {
+    return 1;
+  }
+  return 0;
+}
+function recordLocalFallbackBudgetSpend(opts) {
+  if (!isBillableApiCall(opts)) return;
+  const active = loadActiveBudget();
+  if (!active || active.mode !== "local" || active.status === "CLOSED") return;
+  const cost = estimateBillablePoints(opts);
+  if (cost <= 0) return;
+  const spentPoints = Math.round((active.spentPoints + cost) * 1e3) / 1e3;
+  const remainingPoints = Math.max(0, Math.round((active.maxPoints - spentPoints) * 1e3) / 1e3);
+  saveActiveBudget({
+    ...active,
+    spentPoints,
+    remainingPoints,
+    status: remainingPoints <= 0 ? "EXHAUSTED" : "ACTIVE",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+}
+function syncBudgetFromHeaders(res) {
+  const budgetId = res.headers.get("x-budget-id");
+  if (!budgetId) return;
+  const existing = loadActiveBudget();
+  const statusRaw = res.headers.get("x-budget-status") || existing?.status || "ACTIVE";
+  const maxPoints = Number(res.headers.get("x-budget-max-points"));
+  const spentPoints = Number(res.headers.get("x-budget-spent-points"));
+  const remainingPoints = Number(res.headers.get("x-budget-remaining-points"));
+  if (!Number.isFinite(maxPoints) || !Number.isFinite(spentPoints) || !Number.isFinite(remainingPoints)) return;
+  saveActiveBudget({
+    budgetId,
+    mode: "server",
+    status: statusRaw,
+    label: existing?.budgetId === budgetId ? existing.label : null,
+    maxPoints,
+    spentPoints,
+    reservedPoints: 0,
+    remainingPoints,
+    createdAt: existing?.budgetId === budgetId ? existing.createdAt : void 0,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    expiresAt: existing?.budgetId === budgetId ? existing.expiresAt : void 0
+  });
+}
 async function apiFetch(opts) {
   const cfg = loadConfig();
   if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
@@ -91,14 +233,54 @@ async function apiFetch(opts) {
       hint: "Configure your API key and email first"
     });
   }
-  const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
+  const base = currentApiBase();
+  const activeBudget = loadActiveBudget();
+  const billable = isBillableApiCall(opts);
+  if (billable) {
+    if (!activeBudget || activeBudget.status === "CLOSED") {
+      fail(
+        EXIT.BUDGET,
+        "No active user budget. Ask the user how many AI credits they want to spend on this task, then run `budget-start --points <N>`.",
+        {
+          hint: "Ask the user for their AI credit budget first, then run budget-start --points <N>"
+        }
+      );
+    }
+    if (activeBudget.remainingPoints <= 0) {
+      fail(
+        EXIT.BUDGET,
+        `Active budget (${activeBudget.budgetId}) reached its limit: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits. Ask the user if they want to add more credits, then run \`budget-topup --points <N>\` or \`budget-close\`.`,
+        {
+          hint: "Budget reached \u2014 deliver current results and ask user whether to top up"
+        }
+      );
+    }
+    if (activeBudget.mode === "local") {
+      const needed = estimateBillablePoints(opts);
+      if (needed > activeBudget.remainingPoints + 1e-9) {
+        fail(
+          EXIT.BUDGET,
+          `Active local budget (${activeBudget.budgetId}) would be exceeded: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits, remaining ${activeBudget.remainingPoints}, next step needs up to ${needed}. Ask the user whether to add more credits via \`budget-topup --points <N>\`.`,
+          {
+            hint: "Budget reached \u2014 deliver current results and ask user whether to top up"
+          }
+        );
+      }
+    }
+  }
   const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
   const url2 = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`;
   const authorization = opts.emailTrialBearer ? { Authorization: `Bearer ${opts.emailTrialBearer}` } : { "ek-api-key": cfg.apiKey, "ek-api-email": cfg.email };
+  const isServerBudget = activeBudget && activeBudget.status !== "CLOSED" && activeBudget.mode !== "local" && !activeBudget.budgetId.startsWith("local_");
+  const budgetHeaders = {
+    "x-easykol-client": "skill",
+    ...isServerBudget ? { "x-easykol-budget-id": activeBudget.budgetId } : {}
+  };
   return fetch(url2, {
     method: opts.method || "GET",
     headers: {
       ...authorization,
+      ...budgetHeaders,
       "content-type": "application/json"
     },
     body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0,
@@ -132,6 +314,10 @@ async function apiCall(opts) {
       networkError: "An email change returned a redirect. Check its current state in EasyKOL before trying again."
     };
   }
+  syncBudgetFromHeaders(res);
+  if (res.ok && !res.headers.get("x-budget-id")) {
+    recordLocalFallbackBudgetSpend(opts);
+  }
   let text;
   try {
     text = await res.text();
@@ -164,6 +350,32 @@ async function apiXlsx(opts) {
 function failHttp(base, r) {
   if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
   const msg = r.json?.message || r.json?.error || `Request failed (HTTP ${r.status})`;
+  const errCode = r.json?.statusCode ?? r.json?.code;
+  const errName = r.json?.error;
+  if (errCode === 3951 || errCode === 3952 || errCode === 3953 || errCode === 3954 || errName === "EXTERNAL_BUDGET_REQUIRED" || errName === "EXTERNAL_BUDGET_NOT_FOUND" || errName === "EXTERNAL_BUDGET_CLOSED" || errName === "EXTERNAL_BUDGET_EXCEEDED") {
+    if (errCode === 3952 || errCode === 3953 || errName === "EXTERNAL_BUDGET_NOT_FOUND" || errName === "EXTERNAL_BUDGET_CLOSED") {
+      clearActiveBudget();
+    } else if ((errCode === 3954 || errName === "EXTERNAL_BUDGET_EXCEEDED") && r.json?.data?.budgetId) {
+      const d = r.json.data;
+      const existing = loadActiveBudget();
+      const sameExisting = existing && existing.budgetId === d.budgetId ? existing : null;
+      saveActiveBudget({
+        budgetId: String(d.budgetId),
+        status: Number(d.remainingPoints) <= 0 ? "EXHAUSTED" : "ACTIVE",
+        label: sameExisting ? sameExisting.label : null,
+        maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
+        spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
+        reservedPoints: Number(d.reservedPoints ?? 0),
+        remainingPoints: Number(d.remainingPoints ?? 0),
+        createdAt: sameExisting ? sameExisting.createdAt : void 0,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        expiresAt: sameExisting ? sameExisting.expiresAt : void 0
+      });
+    }
+    fail(EXIT.BUDGET, msg, {
+      hint: errCode === 3954 || errName === "EXTERNAL_BUDGET_EXCEEDED" ? "Approved budget reached \u2014 stop paid work, deliver existing results, and ask user whether to run budget-topup --points <N>" : "Ask the user how many AI credits they want to spend, then run budget-start --points <N>"
+    });
+  }
   const lower = String(msg).toLowerCase();
   if (r.status === 401) fail(EXIT.UNAUTH, msg);
   if (r.status === 429) fail(EXIT.RATELIMIT, msg);
@@ -198,9 +410,15 @@ function readStdin() {
 }
 function searchSessionBudget() {
   const raw = process.env.EASYKOL_SEARCH_SESSION_BUDGET;
-  if (raw === void 0 || raw === "") return DEFAULT_SEARCH_SESSION_BUDGET;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_SEARCH_SESSION_BUDGET;
+  if (raw !== void 0 && raw !== "") {
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_SEARCH_SESSION_BUDGET;
+  }
+  const active = loadActiveBudget();
+  if (active && active.status !== "CLOSED" && active.maxPoints > 0) {
+    return Math.max(1, Math.round(active.maxPoints * 10));
+  }
+  return DEFAULT_SEARCH_SESSION_BUDGET;
 }
 function loadSearchSession() {
   try {
@@ -340,12 +558,180 @@ function countSearchResults(data) {
   return 0;
 }
 
+// src/budget.ts
+function parsePositivePoints(raw, flag) {
+  const n = Number(required(raw, flag));
+  if (!Number.isFinite(n) || n <= 0 || n > 1e5) {
+    fail(EXIT.PARAMS, `${flag} must be a positive number up to 100000`);
+  }
+  return Math.round(n * 1e3) / 1e3;
+}
+function resolveBudgetState(opts) {
+  const explicit = typeof opts.budgetId === "string" ? opts.budgetId.trim() : "";
+  const active = loadActiveBudget();
+  if (explicit) {
+    const local = active && active.budgetId === explicit && active.mode === "local" ? active : null;
+    return { budgetId: explicit, local };
+  }
+  if (active?.budgetId) {
+    return { budgetId: active.budgetId, local: active.mode === "local" ? active : null };
+  }
+  fail(
+    EXIT.BUDGET,
+    "No active user budget. Ask the user how many AI credits they want to spend, then run `budget-start --points <N>`.",
+    { hint: "Run budget-start --points <N> after confirming with the user" }
+  );
+}
+var BUDGET_COMMANDS = [
+  {
+    name: "budget-start",
+    summary: "Start an AI credit budget after the user states how many credits to spend",
+    billing: "free",
+    options: [
+      { flags: "--points <number>", description: "user-approved maximum AI credits for this task (required)" },
+      { flags: "--label <text>", description: "optional task label for this budget" }
+    ],
+    run: async (opts) => {
+      const maxPoints = parsePositivePoints(opts.points, "--points");
+      const label = typeof opts.label === "string" && opts.label.trim() ? opts.label.trim().slice(0, 120) : null;
+      const body2 = { maxPoints, ...label ? { label } : {} };
+      const base = currentApiBase();
+      const res = await apiCall({ method: "POST", path: "/budgets", body: body2 });
+      if (res.ok) {
+        const data = res.json?.data ?? res.json;
+        const state = { ...data, mode: "server" };
+        saveActiveBudget(state);
+        emit(state);
+        return;
+      }
+      if (res.status === 404) {
+        const now = /* @__PURE__ */ new Date();
+        const state = {
+          budgetId: `local_${(0, import_node_crypto2.randomUUID)().replace(/-/g, "")}`,
+          mode: "local",
+          status: "ACTIVE",
+          label,
+          maxPoints,
+          spentPoints: 0,
+          reservedPoints: 0,
+          remainingPoints: maxPoints,
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1e3).toISOString()
+        };
+        saveActiveBudget(state);
+        emit(state);
+        return;
+      }
+      failHttp(base, res);
+    }
+  },
+  {
+    name: "budget-status",
+    summary: "Check spent, reserved and remaining AI credits for the current task budget",
+    billing: "free",
+    options: [
+      { flags: "--budget-id <id>", description: "budget ID (defaults to active budget)" }
+    ],
+    run: async (opts) => {
+      const { budgetId, local } = resolveBudgetState(opts);
+      if (local || budgetId.startsWith("local_")) {
+        if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
+        emit(local);
+        return;
+      }
+      const data = await apiRequest({
+        method: "GET",
+        path: `/budgets/${encodeURIComponent(budgetId)}`
+      });
+      if (data.status === "CLOSED") {
+        clearActiveBudget();
+      } else {
+        saveActiveBudget({ ...data, mode: "server" });
+      }
+      emit({ ...data, mode: "server" });
+    }
+  },
+  {
+    name: "budget-topup",
+    summary: "Add user-approved AI credits to an active budget after the user agrees to continue",
+    billing: "free",
+    options: [
+      { flags: "--points <number>", description: "additional AI credits approved by the user (required)" },
+      { flags: "--budget-id <id>", description: "budget ID (defaults to active budget)" }
+    ],
+    run: async (opts) => {
+      const addPoints = parsePositivePoints(opts.points, "--points");
+      const { budgetId, local } = resolveBudgetState(opts);
+      if (local || budgetId.startsWith("local_")) {
+        if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
+        if (local.status === "CLOSED") fail(EXIT.BUDGET, "This budget is closed. Run `budget-start --points <N>`.");
+        const maxPoints = Math.round((local.maxPoints + addPoints) * 1e3) / 1e3;
+        const remainingPoints = Math.max(0, Math.round((maxPoints - local.spentPoints) * 1e3) / 1e3);
+        const updated = {
+          ...local,
+          status: remainingPoints > 0 ? "ACTIVE" : "EXHAUSTED",
+          maxPoints,
+          remainingPoints,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        saveActiveBudget(updated);
+        emit(updated);
+        return;
+      }
+      const data = await apiRequest({
+        method: "POST",
+        path: `/budgets/${encodeURIComponent(budgetId)}/topup`,
+        body: { addPoints }
+      });
+      saveActiveBudget({ ...data, mode: "server" });
+      emit({ ...data, mode: "server" });
+    }
+  },
+  {
+    name: "budget-close",
+    summary: "Close the active task budget when work is complete so the next task asks the user again",
+    billing: "free",
+    options: [
+      { flags: "--budget-id <id>", description: "budget ID (defaults to active budget)" }
+    ],
+    run: async (opts) => {
+      const { budgetId, local } = resolveBudgetState(opts);
+      if (local || budgetId.startsWith("local_")) {
+        if (!local) {
+          clearActiveBudget();
+          fail(EXIT.BUDGET, "Local budget not found.");
+        }
+        const closed = {
+          ...local,
+          status: "CLOSED",
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        clearActiveBudget();
+        emit(closed);
+        return;
+      }
+      const data = await apiRequest({
+        method: "POST",
+        path: `/budgets/${encodeURIComponent(budgetId)}/close`,
+        body: {}
+      });
+      clearActiveBudget();
+      emit({ ...data, mode: "server" });
+    }
+  }
+];
+
 // src/search.ts
+var import_node_crypto3 = require("crypto");
+var import_node_fs2 = require("fs");
+var import_node_path2 = require("path");
+var import_node_util = require("util");
 var path = "/intelligent-search";
 var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
 function scope() {
   const cfg = loadConfig();
-  return (0, import_node_crypto2.createHash)("sha256").update(
+  return (0, import_node_crypto3.createHash)("sha256").update(
     JSON.stringify([
       cfg.apiKey,
       cfg.email,
@@ -353,12 +739,12 @@ function scope() {
     ])
   ).digest("hex");
 }
-var searchRequestIdentity = (key2) => (0, import_node_crypto2.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
+var searchRequestIdentity = (key2) => (0, import_node_crypto3.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
 var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs2.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   const target = file(entry.identity);
-  const temp = target + "." + (0, import_node_crypto2.randomUUID)() + ".tmp";
+  const temp = target + "." + (0, import_node_crypto3.randomUUID)() + ".tmp";
   try {
     (0, import_node_fs2.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
     (0, import_node_fs2.renameSync)(temp, target);
@@ -371,7 +757,7 @@ function load(key2) {
   return (0, import_node_fs2.existsSync)(target) ? JSON.parse((0, import_node_fs2.readFileSync)(target, "utf8")) : void 0;
 }
 function key(opts) {
-  const value = opts.idempotencyKey ?? (0, import_node_crypto2.randomUUID)();
+  const value = opts.idempotencyKey ?? (0, import_node_crypto3.randomUUID)();
   if (value.length < 8 || value.length > 128)
     fail(EXIT.PARAMS, "--idempotency-key must contain 8\u2013128 characters");
   return value;
@@ -807,7 +1193,7 @@ async function fillSearch(root, first, opts, deadline, resume) {
       stopReason = "deadline";
       break;
     }
-    const childKey = "fill-" + (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([root.key, task.taskId])).digest("hex");
+    const childKey = "fill-" + (0, import_node_crypto3.createHash)("sha256").update(JSON.stringify([root.key, task.taskId])).digest("hex");
     const childPath = `${path}/${encodeURIComponent(task.taskId)}/next`;
     const unit = quotedQuota(task.quote) / count;
     if (!Number.isSafeInteger(unit) || unit <= 0 || unit !== root.quotedQuota / tasks[0].batches)
@@ -871,7 +1257,7 @@ var SEARCH_COMMANDS = [
       if (entry && (roundId(opts) !== void 0 && roundId(opts) !== entry.searchRoundId || suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input) || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to different search parameters");
       if (!entry) {
-        const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto2.randomUUID)() });
+        const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto3.randomUUID)() });
         const fill = fillPlan(opts, input.batchCount);
         const parsed = await prepareSearch(input);
         entry = {
@@ -1004,7 +1390,7 @@ var SEARCH_COMMANDS = [
 
 // src/discovery.ts
 var import_node_fs3 = require("fs");
-var import_node_crypto3 = require("crypto");
+var import_node_crypto4 = require("crypto");
 var import_node_path3 = require("path");
 var import_node_util2 = require("util");
 var fullLaneOptions = {
@@ -1127,7 +1513,7 @@ var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
 var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
   (0, import_node_fs3.mkdirSync)(journal, { recursive: true, mode: 448 });
-  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto3.randomUUID)());
+  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto4.randomUUID)());
   (0, import_node_fs3.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
@@ -1537,12 +1923,12 @@ var HASHTAG_COMMANDS = [
 ];
 
 // src/email.ts
-var import_node_crypto5 = require("crypto");
+var import_node_crypto6 = require("crypto");
 var import_node_fs6 = require("fs");
 var import_node_path5 = require("path");
 
 // src/email-trial.ts
-var import_node_crypto4 = require("crypto");
+var import_node_crypto5 = require("crypto");
 var import_node_fs5 = require("fs");
 var import_node_path4 = require("path");
 var purpose = "email_diagnostics";
@@ -1562,7 +1948,7 @@ function currentState() {
   }
 }
 function saveState(state) {
-  const stagingPath = `${statePath}.${(0, import_node_crypto4.randomUUID)()}.tmp`;
+  const stagingPath = `${statePath}.${(0, import_node_crypto5.randomUUID)()}.tmp`;
   (0, import_node_fs5.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
   try {
     (0, import_node_fs5.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
@@ -1717,7 +2103,7 @@ function projectTemplatePath(projectId2) {
   const config = loadConfig();
   const email = required(config.email, "EasyKOL account email");
   const apiBase2 = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
-  const key2 = (0, import_node_crypto5.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
+  const key2 = (0, import_node_crypto6.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
   return (0, import_node_path5.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
 }
 async function submitEmailChange(options2, reportUncertain) {
@@ -1923,7 +2309,7 @@ var EMAIL_COMMANDS = [
       });
       if (template?.id !== templateId)
         fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
-      const temporaryPath = `${path2}.${(0, import_node_crypto5.randomUUID)()}.tmp`;
+      const temporaryPath = `${path2}.${(0, import_node_crypto6.randomUUID)()}.tmp`;
       (0, import_node_fs6.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
       try {
         (0, import_node_fs6.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
@@ -2628,7 +3014,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto6.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto7.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -2818,6 +3204,7 @@ var API_COMMANDS = [
       emit(data);
     }
   },
+  ...BUDGET_COMMANDS,
   ...SEARCH_COMMANDS,
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,

@@ -12,6 +12,7 @@ import {
   CONFIG_PATH,
   countSearchResults,
   DEFAULT_API_BASE,
+  detectSkillUpdate,
   emit,
   EXIT,
   fail,
@@ -175,7 +176,20 @@ export const API_COMMANDS: CommandDef[] = [
       const r = await apiCall({ path: '/quota' })
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`)
       if (!r.ok) failHttp(base, r)
-      emit(r.json?.data ?? r.json)
+      const data = r.json?.data ?? r.json
+      const update = detectSkillUpdate(data, r.latestSkillVersion)
+      if (update) {
+        emit(
+          data && typeof data === 'object' ? { ...data, skillUpdate: update } : data,
+          {
+            action: {
+              hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`,
+            },
+          },
+        )
+        return
+      }
+      emit(data)
     },
   },
   {

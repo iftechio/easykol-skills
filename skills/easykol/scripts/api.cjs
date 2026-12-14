@@ -29,7 +29,31 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.6.0";
+var CLI_VERSION = "0.6.1";
+var SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/;
+function compareSemver(a, b) {
+  const ma = a.trim().match(SEMVER_RE);
+  const mb = b.trim().match(SEMVER_RE);
+  if (!ma || !mb) return 0;
+  for (let i = 1; i <= 3; i++) {
+    const na = Number(ma[i]);
+    const nb = Number(mb[i]);
+    if (na !== nb) return na < nb ? -1 : 1;
+  }
+  return 0;
+}
+function detectSkillUpdate(payload, headerLatest) {
+  const skillVersion = payload && typeof payload === "object" && "skillVersion" in payload ? payload.skillVersion : void 0;
+  const latest = typeof skillVersion?.latest === "string" && skillVersion.latest.trim() || typeof headerLatest === "string" && headerLatest.trim() || "";
+  if (!latest || compareSemver(CLI_VERSION, latest) >= 0) return null;
+  const updateCommand = typeof skillVersion?.updateCommand === "string" && skillVersion.updateCommand.trim() || "npx skills update easykol -y";
+  return {
+    currentVersion: CLI_VERSION,
+    latestVersion: latest,
+    updateAvailable: true,
+    updateCommand
+  };
+}
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
 var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");
@@ -274,6 +298,7 @@ async function apiFetch(opts) {
   const isServerBudget = activeBudget && activeBudget.status !== "CLOSED" && activeBudget.mode !== "local" && !activeBudget.budgetId.startsWith("local_");
   const budgetHeaders = {
     "x-easykol-client": "skill",
+    "x-easykol-skill-version": CLI_VERSION,
     ...isServerBudget ? { "x-easykol-budget-id": activeBudget.budgetId } : {}
   };
   return fetch(url2, {
@@ -325,7 +350,8 @@ async function apiCall(opts) {
     if (opts.version !== 2) throw e;
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) };
   }
-  return { ok: res.ok, status: res.status, json: responseJson(text) };
+  const latestSkillVersion = res.headers.get("x-easykol-latest-skill-version") || void 0;
+  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion };
 }
 async function apiXlsx(opts) {
   const base = process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE;
@@ -377,6 +403,12 @@ function failHttp(base, r) {
     });
   }
   const lower = String(msg).toLowerCase();
+  if (r.status === 426 || errCode === 1426 || errName === "VERSION_TOO_LOW") {
+    const updateCmd = r.json?.data?.updateCommand || "npx skills update easykol -y";
+    fail(EXIT.FORBIDDEN, msg, {
+      hint: `EasyKOL Skill upgrade required \u2014 ask the user to run: ${updateCmd}`
+    });
+  }
   if (r.status === 401) fail(EXIT.UNAUTH, msg);
   if (r.status === 429) fail(EXIT.RATELIMIT, msg);
   if (r.status === 400) fail(EXIT.PARAMS, msg);
@@ -2785,7 +2817,20 @@ var API_COMMANDS = [
       const r = await apiCall({ path: "/quota" });
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
       if (!r.ok) failHttp(base, r);
-      emit(r.json?.data ?? r.json);
+      const data = r.json?.data ?? r.json;
+      const update = detectSkillUpdate(data, r.latestSkillVersion);
+      if (update) {
+        emit(
+          data && typeof data === "object" ? { ...data, skillUpdate: update } : data,
+          {
+            action: {
+              hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`
+            }
+          }
+        );
+        return;
+      }
+      emit(data);
     }
   },
   {

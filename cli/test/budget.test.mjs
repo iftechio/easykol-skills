@@ -255,3 +255,80 @@ test('CLI gracefully falls back to local budget enforcement when backend /budget
     rmSync(configDir, { recursive: true, force: true })
   }
 })
+
+test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint on HTTP 426', async () => {
+  let latestVersion = '0.7.0'
+  let seenSkillVersion = null
+  const server = createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      seenSkillVersion = req.headers['x-easykol-skill-version']
+      const send = (status, payload, headers = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers })
+        res.end(JSON.stringify(payload))
+      }
+      if (req.method === 'GET' && url.pathname === '/external/v1/quota') {
+        return send(
+          200,
+          {
+            statusCode: 1000,
+            data: {
+              remaining: 100,
+              skillVersion: { latest: latestVersion, min: '0.6.0', updateCommand: 'npx skills update easykol -y' },
+            },
+          },
+          { 'x-easykol-latest-skill-version': latestVersion },
+        )
+      }
+      if (req.method === 'POST' && url.pathname === '/external/v1/audience') {
+        return send(426, {
+          statusCode: 1426,
+          error: 'VERSION_TOO_LOW',
+          message: 'Skill version too low',
+          data: { updateCommand: 'npx skills update easykol -y' },
+        })
+      }
+      send(404, { message: 'not found' })
+    })
+  })
+
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  const { port } = server.address()
+  const configDir = mkdtempSync(join(tmpdir(), 'easykol-skill-update-'))
+  writeFileSync(
+    join(configDir, 'config.json'),
+    JSON.stringify({ apiKey: 'ek_test', email: 'tester@example.com', apiBase: `http://127.0.0.1:${port}` }),
+  )
+  writeFileSync(
+    join(configDir, 'active-budget.json'),
+    JSON.stringify({ budgetId: 'bgt_1', mode: 'server', status: 'ACTIVE', label: null, maxPoints: 10, spentPoints: 0, reservedPoints: 0, remainingPoints: 10, apiBase: `http://127.0.0.1:${port}` }),
+  )
+  const env = { EASYKOL_CONFIG_DIR: configDir }
+
+  try {
+    // Newer version advertised -> quota includes skillUpdate + action.hint
+    const qNew = await runCli(['quota'], env)
+    assert.equal(qNew.code, 0)
+    assert.equal(seenSkillVersion, '0.6.1')
+    assert.equal(qNew.json.data.skillUpdate.updateAvailable, true)
+    assert.equal(qNew.json.data.skillUpdate.latestVersion, '0.7.0')
+    assert.match(qNew.json.action.hint, /npx skills update easykol -y/)
+
+    // Same version advertised -> no noise
+    latestVersion = '0.6.1'
+    const qSame = await runCli(['quota'], env)
+    assert.equal(qSame.code, 0)
+    assert.equal(qSame.json.data.skillUpdate, undefined)
+    assert.equal(qSame.json.action, undefined)
+
+    // HTTP 426 VERSION_TOO_LOW -> exits 4 with upgrade command hint
+    const blocked426 = await runCli(['audience', '--url', 'https://www.tiktok.com/@demo', '--submit-only'], env)
+    assert.equal(blocked426.code, 4)
+    assert.match(blocked426.json.action.hint, /npx skills update easykol -y/)
+  } finally {
+    server.close()
+    rmSync(configDir, { recursive: true, force: true })
+  }
+})

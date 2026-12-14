@@ -21,7 +21,52 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.6.0'
+export const CLI_VERSION = '0.6.1'
+
+const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/
+
+export function compareSemver(a: string, b: string): number {
+  const ma = a.trim().match(SEMVER_RE)
+  const mb = b.trim().match(SEMVER_RE)
+  if (!ma || !mb) return 0
+  for (let i = 1; i <= 3; i++) {
+    const na = Number(ma[i])
+    const nb = Number(mb[i])
+    if (na !== nb) return na < nb ? -1 : 1
+  }
+  return 0
+}
+
+export interface SkillUpdateNotice {
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  updateCommand: string
+}
+
+export function detectSkillUpdate(
+  payload: unknown,
+  headerLatest?: string | null,
+): SkillUpdateNotice | null {
+  const skillVersion =
+    payload && typeof payload === 'object' && 'skillVersion' in payload
+      ? (payload as { skillVersion?: { latest?: string; updateCommand?: string } }).skillVersion
+      : undefined
+  const latest =
+    (typeof skillVersion?.latest === 'string' && skillVersion.latest.trim()) ||
+    (typeof headerLatest === 'string' && headerLatest.trim()) ||
+    ''
+  if (!latest || compareSemver(CLI_VERSION, latest) >= 0) return null
+  const updateCommand =
+    (typeof skillVersion?.updateCommand === 'string' && skillVersion.updateCommand.trim()) ||
+    'npx skills update easykol -y'
+  return {
+    currentVersion: CLI_VERSION,
+    latestVersion: latest,
+    updateAvailable: true,
+    updateCommand,
+  }
+}
 
 /** Default max search quota spendable in one rolling CLI session without --confirm-spend. */
 export const DEFAULT_SEARCH_SESSION_BUDGET = 50
@@ -148,6 +193,7 @@ export interface RawResult {
   status: number
   json: any
   networkError?: string
+  latestSkillVersion?: string
 }
 
 interface CallOptions {
@@ -383,6 +429,7 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
     activeBudget && activeBudget.status !== 'CLOSED' && activeBudget.mode !== 'local' && !activeBudget.budgetId.startsWith('local_')
   const budgetHeaders: Record<string, string> = {
     'x-easykol-client': 'skill',
+    'x-easykol-skill-version': CLI_VERSION,
     ...(isServerBudget ? { 'x-easykol-budget-id': activeBudget.budgetId } : {}),
   }
 
@@ -443,7 +490,8 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     if (opts.version !== 2) throw e
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) }
   }
-  return { ok: res.ok, status: res.status, json: responseJson(text) }
+  const latestSkillVersion = res.headers.get('x-easykol-latest-skill-version') || undefined
+  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion }
 }
 
 export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
@@ -510,6 +558,12 @@ export function failHttp(base: string, r: RawResult): never {
     })
   }
   const lower = String(msg).toLowerCase()
+  if (r.status === 426 || errCode === 1426 || errName === 'VERSION_TOO_LOW') {
+    const updateCmd = r.json?.data?.updateCommand || 'npx skills update easykol -y'
+    fail(EXIT.FORBIDDEN, msg, {
+      hint: `EasyKOL Skill upgrade required — ask the user to run: ${updateCmd}`,
+    })
+  }
   if (r.status === 401) fail(EXIT.UNAUTH, msg)
   if (r.status === 429) fail(EXIT.RATELIMIT, msg)
   if (r.status === 400) fail(EXIT.PARAMS, msg)

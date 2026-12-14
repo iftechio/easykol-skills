@@ -13,7 +13,6 @@ const entry = process.env.EASYKOL_TEST_ENTRY || fileURLToPath(new URL('../dist/i
 test('both discovery families use their own quote, submit, status and paging contracts', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'easykol-discovery-'))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'test@example.com' }))
-  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const projectId = 'sample'
   const sourceId = 'source-task'
   const fullId = 'full-task'

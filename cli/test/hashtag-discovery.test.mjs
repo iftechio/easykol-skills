@@ -13,7 +13,6 @@ const entry = process.env.EASYKOL_TEST_ENTRY || fileURLToPath(new URL('../dist/i
 test('hashtag selection, continuation and child recovery quote exact steps and retain task, batch and page identity', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'easykol-tags-'))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'test@example.com' }))
-  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const roots = {
     tt: { rootTaskId: 'tt', platform: 'TIKTOK', videoStep: 300, maxVideoCount: 2100, pointsPerStep: 1,
       canCreateBatch: true, superseded: false, tags: [{ tag: 'print', hasMore: true }, { tag: 'ink', hasMore: true }, { tag: 'dry', hasMore: false }] },

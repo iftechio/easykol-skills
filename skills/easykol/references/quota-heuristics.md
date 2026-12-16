@@ -63,6 +63,9 @@ a refund is final only when settlement.pending=false.
 | `source-discovery-submit` | Website quote for the source and requested count | Obtaining a quote, polling and reading stored pages are free. |
 | `hashtag-discovery-submit` / `hashtag-discovery-retry` | Website price for the selected tags and counts, or one failed child on manual retry | Read the current tag state and quote before submitting. Save the root task and batch ID for recovery. |
 | `full-discovery-submit` | Website rate for creators delivered | Read the live unit price before submission. Total charges depend on delivery and the email filter. Quotes, task lists, status and result pages are free. |
+| `competitor-research-plan` | free (0 AI credits) | Generates brand/product keywords, hashtags, official accounts, quote and default date range. |
+| `competitor-research-submit` | **10 / 20 / 30 AI credits** (`quick` / `standard` / `deep`) | Matches web **按竞品** pricing. Charged upfront with no auto-refund on failure. Retrying the same `--request-id` with identical inputs adds no charge. |
+| `competitor-research-list` / `status` / `items` / `creators` / `report` / `contacts` / `shortlist` | free (0 AI credits) | Check existing runs, poll progress, read paginated works/creators, fetch verified contacts (emails follow membership access), or shortlist into an owned project. |
 | `search` | **N raw quota** | Original V1 contract |
 | `kol` | 0.1 AI credits per 5 successful calls | Charged in batches of 5 calls |
 | `creator-recent-posts` | 0.1 AI credits per successful query | An empty result for a stored profile counts as successful. Failed queries do not charge. |

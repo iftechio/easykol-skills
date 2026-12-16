@@ -5,7 +5,7 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto7 = require("crypto");
+var import_node_crypto8 = require("crypto");
 
 // src/budget.ts
 var import_node_crypto2 = require("crypto");
@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.6.1";
+var CLI_VERSION = "0.7.0";
 var SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/;
 function compareSemver(a, b) {
   const ma = a.trim().match(SEMVER_RE);
@@ -127,7 +127,7 @@ function isEmailMutation({ method = "GET", path: path2 }) {
   return path2.startsWith("/email/") && !["GET", "HEAD"].includes(method.toUpperCase());
 }
 function isDiscoveryCharge({ method, path: path2 }) {
-  return method === "POST" && (/^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2));
+  return method === "POST" && (path2 === "/competitor-research/runs" || /^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2));
 }
 function isBillableApiCall(opts) {
   const method = (opts.method || "GET").toUpperCase();
@@ -144,7 +144,7 @@ function isBillableApiCall(opts) {
     const body2 = opts.body;
     return body2?.maxCostPoints !== 0;
   }
-  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
+  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/competitor-research/runs" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
 }
 function estimateBillablePoints(opts) {
   const method = (opts.method || "GET").toUpperCase();
@@ -188,6 +188,10 @@ function estimateBillablePoints(opts) {
     return Math.max(1, Math.ceil(count / 5)) / 10;
   }
   if (path2 === "/ai-video-analysis") return 0.5;
+  if (path2 === "/competitor-research/runs") {
+    const depth = body2.plan?.depth;
+    return depth === "quick" ? 10 : depth === "deep" ? 30 : 20;
+  }
   if (path2 === "/similar") return 1;
   if (path2 === "/fake-followers") return 2;
   if (path2 === "/audience") {
@@ -754,16 +758,601 @@ var BUDGET_COMMANDS = [
   }
 ];
 
-// src/search.ts
+// src/competitor-research.ts
 var import_node_crypto3 = require("crypto");
 var import_node_fs2 = require("fs");
 var import_node_path2 = require("path");
+var PLATFORMS = ["TIKTOK", "INSTAGRAM", "YOUTUBE"];
+var DEPTHS = ["quick", "standard", "deep"];
+var CATEGORIES = ["disclosed", "signal", "mention"];
+var RELATIONSHIPS = ["paid", "affiliate", "gifted", "partnership", "unconfirmed"];
+var ITEM_SORTS = ["default", "views", "likes", "comments", "publishedAt"];
+var CREATOR_SORTS = ["default", "followers", "posts", "disclosed", "views"];
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var REQUEST_ID_RE = /^[a-zA-Z0-9_-]{8,100}$/;
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+var DEFAULT_WINDOW_DAYS = 90;
+function parseCsv(raw) {
+  if (!raw) return void 0;
+  const items = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  return items.length ? items : void 0;
+}
+function parsePlatforms(raw, requiredFlag = false) {
+  const list2 = parseCsv(raw);
+  if (!list2) {
+    if (requiredFlag) fail(EXIT.PARAMS, "Missing required option --platforms (e.g. TIKTOK,INSTAGRAM,YOUTUBE)");
+    return void 0;
+  }
+  const normalized = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of list2) {
+    const up = item.toUpperCase();
+    if (!PLATFORMS.includes(up)) {
+      fail(EXIT.PARAMS, `Unsupported platform "${item}". Use TIKTOK, INSTAGRAM, and/or YOUTUBE.`);
+    }
+    if (!seen.has(up)) {
+      seen.add(up);
+      normalized.push(up);
+    }
+  }
+  return normalized;
+}
+function parseDepth(raw, fallback) {
+  if (raw === void 0) return fallback;
+  const low = raw.trim().toLowerCase();
+  if (!DEPTHS.includes(low)) {
+    fail(EXIT.PARAMS, `--depth must be quick (10 credits), standard (20 credits), or deep (30 credits)`);
+  }
+  return low;
+}
+function parseScope(raw) {
+  if (raw === void 0) return void 0;
+  const low = raw.trim().toLowerCase();
+  if (low !== "brand" && low !== "product") {
+    fail(EXIT.PARAMS, "--scope must be brand or product");
+  }
+  return low;
+}
+function parseEnumCsv(raw, allowed, flag, uppercase = false) {
+  const list2 = parseCsv(raw);
+  if (!list2) return void 0;
+  const normalized = list2.map((v) => uppercase ? v.toUpperCase() : v.toLowerCase());
+  for (const item of normalized) {
+    if (!allowed.includes(item)) {
+      fail(EXIT.PARAMS, `Invalid ${flag} value "${item}". Allowed: ${allowed.join(", ")}`);
+    }
+  }
+  return [...new Set(normalized)].join(",");
+}
+function parseIntRange(raw, flag, min, max) {
+  if (raw === void 0) return void 0;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n < min || n > max) {
+    fail(EXIT.PARAMS, `${flag} must be an integer between ${min} and ${max}`);
+  }
+  return n;
+}
+function parseUuid(raw, flag) {
+  const value = required(raw?.trim(), flag);
+  if (!UUID_RE.test(value)) {
+    fail(EXIT.PARAMS, `${flag} must be a valid UUID`);
+  }
+  return value;
+}
+function parseIsoDate(raw, flag) {
+  if (!DATE_RE.test(raw)) {
+    fail(EXIT.PARAMS, `${flag} must use YYYY-MM-DD format`);
+  }
+  const dt = /* @__PURE__ */ new Date(`${raw}T00:00:00Z`);
+  if (!Number.isFinite(dt.getTime()) || dt.toISOString().slice(0, 10) !== raw) {
+    fail(EXIT.PARAMS, `${flag} is not a valid calendar date`);
+  }
+  return raw;
+}
+function defaultDateRange() {
+  const now = /* @__PURE__ */ new Date();
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const start = new Date(end.getTime() - (DEFAULT_WINDOW_DAYS - 1) * 24 * 60 * 60 * 1e3);
+  return {
+    fromDate: start.toISOString().slice(0, 10),
+    toDate: end.toISOString().slice(0, 10)
+  };
+}
+function readJsonFile(path2, flag) {
+  try {
+    return JSON.parse((0, import_node_fs2.readFileSync)(path2, "utf8"));
+  } catch (err) {
+    fail(EXIT.PARAMS, `Unable to read JSON from ${flag} (${path2}): ${err?.message || String(err)}`);
+  }
+}
+function unwrapPlanObject(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    fail(EXIT.PARAMS, "Research plan must be a JSON object");
+  }
+  let candidate = raw;
+  if (candidate.status === "ok" && candidate.data && typeof candidate.data === "object" && !Array.isArray(candidate.data)) {
+    candidate = candidate.data;
+  }
+  if (candidate.plan && typeof candidate.plan === "object" && !Array.isArray(candidate.plan)) {
+    candidate = candidate.plan;
+  }
+  const { charge: _c, suggestedDateRange: _d, ...plan } = candidate;
+  return plan;
+}
+function parseCreatorsInput(opts, maxCount) {
+  if (opts.creators && opts.creatorsJson) {
+    fail(EXIT.PARAMS, "Provide either --creators or --creators-json, not both");
+  }
+  let rawItems;
+  if (opts.creatorsJson) {
+    let parsed;
+    try {
+      parsed = JSON.parse(opts.creatorsJson);
+    } catch {
+      fail(EXIT.PARAMS, "Invalid JSON for --creators-json");
+    }
+    if (!Array.isArray(parsed)) {
+      fail(EXIT.PARAMS, "--creators-json must be a JSON array of { platform, creatorId }");
+    }
+    rawItems = parsed.map((entry) => ({
+      platform: String(entry?.platform ?? "").toUpperCase(),
+      creatorId: String(entry?.creatorId ?? "").trim()
+    }));
+  } else {
+    const entries = parseCsv(opts.creators);
+    if (!entries?.length) {
+      fail(EXIT.PARAMS, "Provide --creators (e.g. TIKTOK:12345,INSTAGRAM:67890) or --creators-json");
+    }
+    rawItems = entries.map((entry) => {
+      const idx = entry.indexOf(":");
+      if (idx <= 0) {
+        fail(EXIT.PARAMS, `Invalid --creators entry "${entry}". Use PLATFORM:creatorId (e.g. TIKTOK:12345).`);
+      }
+      return {
+        platform: entry.slice(0, idx).trim().toUpperCase(),
+        creatorId: entry.slice(idx + 1).trim()
+      };
+    });
+  }
+  if (!rawItems.length || rawItems.length > maxCount) {
+    fail(EXIT.PARAMS, `Provide between 1 and ${maxCount} creators`);
+  }
+  const validated = [];
+  for (const item of rawItems) {
+    if (!PLATFORMS.includes(item.platform)) {
+      fail(EXIT.PARAMS, `Unsupported platform "${item.platform}". Use TIKTOK, INSTAGRAM, or YOUTUBE.`);
+    }
+    if (!item.creatorId || item.creatorId.length > 256) {
+      fail(EXIT.PARAMS, `Invalid creatorId for ${item.platform}`);
+    }
+    validated.push({ platform: item.platform, creatorId: item.creatorId });
+  }
+  return validated;
+}
+function writeJsonFile(path2, data) {
+  const dir = (0, import_node_path2.dirname)(path2);
+  if (dir && dir !== ".") (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
+  (0, import_node_fs2.writeFileSync)(path2, JSON.stringify(data, null, 2) + "\n", "utf8");
+}
+async function pollCompetitorRun(runId, timeoutMs) {
+  const base = currentApiBase();
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await apiCall({
+      path: `/competitor-research/runs/${encodeURIComponent(runId)}`,
+      query: { summaryOnly: "true" },
+      timeoutMs: Math.max(5e3, Math.min(3e4, deadline - Date.now()))
+    });
+    if (res.networkError) fail(EXIT.NETWORK, `Network error: ${res.networkError}`);
+    if (!res.ok) failHttp(base, res);
+    const run = res.json?.data ?? res.json;
+    const status2 = String(run?.status ?? "");
+    if (status2 === "completed" || status2 === "partial" || status2 === "failed") {
+      return run;
+    }
+    const waitMs = Math.min(1e4, Math.max(0, deadline - Date.now()));
+    if (waitMs > 0) await new Promise((resolve2) => setTimeout(resolve2, waitMs));
+  }
+  fail(
+    EXIT.GENERIC,
+    `Competitor research run ${runId} is still running after ${Math.round(timeoutMs / 1e3)}s. Poll later with competitor-research-status --run-id ${runId}`
+  );
+}
+var runIdOption = {
+  flags: "--run-id <uuid>",
+  description: "competitor research run ID (UUID)"
+};
+var COMPETITOR_RESEARCH_COMMANDS = [
+  {
+    name: "competitor-research-plan",
+    summary: "Generate a competitor research plan (keywords, hashtags, official accounts) and AI credit quote",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--platforms <list>", description: "comma-separated platforms: TIKTOK,INSTAGRAM,YOUTUBE (required)" },
+      { flags: "--brand <name>", description: "competitor brand name" },
+      { flags: "--url <url>", description: "competitor official website, App Store, or social profile URL" },
+      { flags: "--brief <text>", description: "campaign or competitor brief text" },
+      { flags: "--brief-file <path>", description: "read brief text from a local UTF-8 file" },
+      { flags: "--products <list>", description: "comma-separated target product names or models" },
+      { flags: "--market <text>", description: "target market (e.g. US, JP, DE)" },
+      { flags: "--positioning <text>", description: "optional brand or product positioning note" },
+      { flags: "--scope <brand|product>", description: "analysis scope: brand or product" },
+      { flags: "--depth <tier>", description: "quick (10 credits), standard (20 credits, default), or deep (30 credits)" },
+      { flags: "--output <path>", description: "optional path to save the generated plan JSON for review and submission" }
+    ],
+    async run(opts) {
+      if (opts.brief && opts.briefFile) {
+        fail(EXIT.PARAMS, "Provide either --brief or --brief-file, not both");
+      }
+      let brief = opts.brief?.trim() || void 0;
+      if (opts.briefFile) {
+        try {
+          brief = (0, import_node_fs2.readFileSync)(opts.briefFile, "utf8").trim();
+        } catch (err) {
+          fail(EXIT.PARAMS, `Unable to read --brief-file (${opts.briefFile}): ${err?.message || String(err)}`);
+        }
+      }
+      const platforms = parsePlatforms(opts.platforms, true);
+      const depth = parseDepth(opts.depth, "standard");
+      const scope2 = parseScope(opts.scope);
+      const brand = opts.brand?.trim() || void 0;
+      const url2 = opts.url?.trim() || void 0;
+      if (!brand && !url2 && !brief) {
+        fail(EXIT.PARAMS, "Provide at least one of --brand, --url, --brief, or --brief-file");
+      }
+      const body2 = {
+        platforms,
+        depth,
+        ...brand ? { brand } : {},
+        ...url2 ? { url: url2 } : {},
+        ...brief ? { brief } : {},
+        ...parseCsv(opts.products) ? { products: parseCsv(opts.products) } : {},
+        ...opts.market?.trim() ? { market: opts.market.trim() } : {},
+        ...opts.positioning?.trim() ? { positioning: opts.positioning.trim() } : {},
+        ...scope2 ? { scope: scope2 } : {}
+      };
+      const data = await apiRequest({
+        method: "POST",
+        path: "/competitor-research/plans",
+        body: body2,
+        timeoutMs: 6e4
+      });
+      if (opts.output) {
+        writeJsonFile(opts.output, data);
+      }
+      emit(opts.output ? { ...data, savedPlanPath: opts.output } : data);
+    }
+  },
+  {
+    name: "competitor-research-submit",
+    summary: "Submit an asynchronous competitor research run across TikTok, Instagram and/or YouTube",
+    billing: "quick = 10 AI credits, standard = 20 AI credits, deep = 30 AI credits (same as web; no auto-refund on failure)",
+    options: [
+      { flags: "--plan-file <path>", description: "path to plan JSON from competitor-research-plan (recommended)" },
+      { flags: "--plan-json <json>", description: "inline plan JSON object from competitor-research-plan" },
+      { flags: "--brand <name>", description: "competitor brand name (when submitting without --plan-file/--plan-json)" },
+      { flags: "--platforms <list>", description: "comma-separated TIKTOK,INSTAGRAM,YOUTUBE (required without plan; overrides plan platforms if set)" },
+      { flags: "--depth <tier>", description: "quick (10), standard (20), or deep (30) AI credits (overrides plan depth if set)" },
+      { flags: "--url <url>", description: "optional official website URL (direct mode)" },
+      { flags: "--products <list>", description: "comma-separated target products (direct mode)" },
+      { flags: "--keywords <list>", description: "comma-separated search keywords (direct mode)" },
+      { flags: "--hashtags <list>", description: "comma-separated hashtags (direct mode)" },
+      { flags: "--accounts <list>", description: "comma-separated official social profile URLs (direct mode)" },
+      { flags: "--market <text>", description: "optional target market (direct mode)" },
+      { flags: "--scope <brand|product>", description: "analysis scope: brand or product (direct mode)" },
+      { flags: "--from-date <YYYY-MM-DD>", description: "inclusive start date (defaults to last 90 days UTC)" },
+      { flags: "--to-date <YYYY-MM-DD>", description: "inclusive end date (defaults to today UTC)" },
+      { flags: "--request-id <id>", description: "stable 8\u2013100 char idempotency key for safe retries (auto-generated UUID if omitted)" },
+      { flags: "--wait", description: "poll status until completed, partial, or failed (default submits and returns immediately)" },
+      { flags: "--timeout <s>", description: "poll timeout in seconds when --wait is set (default 600)" }
+    ],
+    async run(opts) {
+      if (opts.planFile && opts.planJson) {
+        fail(EXIT.PARAMS, "Provide either --plan-file or --plan-json, not both");
+      }
+      let plan;
+      let suggestedRange;
+      if (opts.planFile || opts.planJson) {
+        let rawObj;
+        if (opts.planFile) {
+          rawObj = readJsonFile(opts.planFile, "--plan-file");
+        } else {
+          try {
+            rawObj = JSON.parse(opts.planJson);
+          } catch {
+            fail(EXIT.PARAMS, "Invalid JSON for --plan-json");
+          }
+        }
+        const maybeEnvelope = rawObj;
+        suggestedRange = maybeEnvelope?.suggestedDateRange ?? maybeEnvelope?.data?.suggestedDateRange;
+        plan = unwrapPlanObject(rawObj);
+        const overridePlatforms = parsePlatforms(opts.platforms, false);
+        if (overridePlatforms) plan.platforms = overridePlatforms;
+        const overrideDepth = parseDepth(opts.depth);
+        if (overrideDepth) plan.depth = overrideDepth;
+      } else {
+        const brand = required(opts.brand?.trim(), "--brand (or provide --plan-file / --plan-json)");
+        const platforms = parsePlatforms(opts.platforms, true);
+        const depth2 = parseDepth(opts.depth, "standard");
+        const scope2 = parseScope(opts.scope);
+        plan = {
+          brand,
+          platforms,
+          depth: depth2,
+          ...opts.url?.trim() ? { url: opts.url.trim() } : {},
+          ...parseCsv(opts.products) ? { products: parseCsv(opts.products) } : {},
+          ...parseCsv(opts.keywords) ? { keywords: parseCsv(opts.keywords) } : {},
+          ...parseCsv(opts.hashtags) ? { hashtags: parseCsv(opts.hashtags) } : {},
+          ...parseCsv(opts.accounts) ? { accounts: parseCsv(opts.accounts) } : {},
+          ...opts.market?.trim() ? { market: opts.market.trim() } : {},
+          ...scope2 ? { scope: scope2 } : {}
+        };
+      }
+      if (!plan.brand || typeof plan.brand !== "string" || !plan.brand.trim()) {
+        fail(EXIT.PARAMS, "Research plan must include a non-empty brand");
+      }
+      if (!Array.isArray(plan.platforms) || plan.platforms.length === 0) {
+        fail(EXIT.PARAMS, "Research plan must include at least one platform (TIKTOK, INSTAGRAM, YOUTUBE)");
+      }
+      const depth = parseDepth(typeof plan.depth === "string" ? plan.depth : void 0, "standard");
+      plan.depth = depth;
+      const defaults = defaultDateRange();
+      const fromDate = parseIsoDate(
+        opts.fromDate?.trim() || suggestedRange?.fromDate || defaults.fromDate,
+        "--from-date"
+      );
+      const toDate = parseIsoDate(
+        opts.toDate?.trim() || suggestedRange?.toDate || defaults.toDate,
+        "--to-date"
+      );
+      if (fromDate > toDate) {
+        fail(EXIT.PARAMS, "--from-date must be on or before --to-date");
+      }
+      const requestId2 = (opts.requestId?.trim() || (0, import_node_crypto3.randomUUID)()).toLowerCase();
+      if (!REQUEST_ID_RE.test(requestId2)) {
+        fail(EXIT.PARAMS, "--request-id must be 8\u2013100 characters of letters, digits, hyphens, or underscores");
+      }
+      const timeoutSec = parseIntRange(opts.timeout, "--timeout", 10, 3600) ?? 600;
+      process.stderr.write(
+        `Competitor research requestId ${requestId2}. Recover with competitor-research-status --request-id ${requestId2}
+`
+      );
+      const created = await apiRequest({
+        method: "POST",
+        path: "/competitor-research/runs",
+        body: { requestId: requestId2, plan, fromDate, toDate },
+        timeoutMs: 6e4
+      });
+      if (!opts.wait || created.status === "completed" || created.status === "partial" || created.status === "failed") {
+        emit(created);
+        return;
+      }
+      const settled = await pollCompetitorRun(created.id, timeoutSec * 1e3);
+      emit(settled);
+    }
+  },
+  {
+    name: "competitor-research-list",
+    summary: "List your competitor research runs with status, charge and web report links",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--page <n>", description: "page number starting at 1 (default 1)" },
+      { flags: "--page-size <n>", description: "runs per page, 1\u2013100 (default 20)" }
+    ],
+    async run(opts) {
+      const page2 = parseIntRange(opts.page, "--page", 1, 1e4);
+      const pageSize = parseIntRange(opts.pageSize, "--page-size", 1, 100);
+      emit(
+        await apiRequest({
+          path: "/competitor-research/runs",
+          query: {
+            page: page2?.toString(),
+            pageSize: pageSize?.toString()
+          },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  },
+  {
+    name: "competitor-research-status",
+    summary: "Check lightweight status, progress, counts summary and webUrl of a run (or recover by --request-id)",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--request-id <id>", description: "recover a run using the client requestId from submission" }
+    ],
+    async run(opts) {
+      if (!opts.runId && !opts.requestId) {
+        fail(EXIT.PARAMS, "Provide either --run-id <uuid> or --request-id <id>");
+      }
+      let runId;
+      if (opts.runId) {
+        runId = parseUuid(opts.runId, "--run-id");
+      } else {
+        const requestId2 = opts.requestId.trim().toLowerCase();
+        if (!REQUEST_ID_RE.test(requestId2)) {
+          fail(EXIT.PARAMS, "Invalid --request-id format");
+        }
+        const receipt = await apiRequest({
+          path: `/competitor-research/runs/by-request/${encodeURIComponent(requestId2)}`,
+          timeoutMs: 3e4
+        });
+        if (!receipt?.id) {
+          emit({ found: false, requestId: requestId2 });
+          return;
+        }
+        runId = receipt.id;
+      }
+      emit(
+        await apiRequest({
+          path: `/competitor-research/runs/${encodeURIComponent(runId)}`,
+          query: { summaryOnly: "true" },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  },
+  {
+    name: "competitor-research-items",
+    summary: "Read paginated matched works (original posts, disclosure category, relationship, evidence and metrics)",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--platform <list>", description: "filter by platform(s): TIKTOK,INSTAGRAM,YOUTUBE" },
+      { flags: "--category <list>", description: "filter by category: disclosed,signal,mention (comma-separated)" },
+      { flags: "--relationship <list>", description: "filter by relationship: paid,affiliate,gifted,partnership,unconfirmed" },
+      { flags: "--creator-id <id>", description: "filter works belonging to one platform creatorId" },
+      { flags: "--sort-by <field>", description: "default | views | likes | comments | publishedAt (default: default)" },
+      { flags: "--offset <n>", description: "pagination offset (default 0)" },
+      { flags: "--limit <n>", description: "page size, 1\u2013200 (default 50)" }
+    ],
+    async run(opts) {
+      const runId = parseUuid(opts.runId, "--run-id");
+      const platform = parseEnumCsv(opts.platform, PLATFORMS, "--platform", true);
+      const category = parseEnumCsv(opts.category, CATEGORIES, "--category");
+      const relationship = parseEnumCsv(opts.relationship, RELATIONSHIPS, "--relationship");
+      const sortBy = opts.sortBy ? parseEnumCsv(opts.sortBy, ITEM_SORTS, "--sort-by") : void 0;
+      const offset = parseIntRange(opts.offset, "--offset", 0, 1e6);
+      const limit = parseIntRange(opts.limit, "--limit", 1, 200);
+      emit(
+        await apiRequest({
+          path: `/competitor-research/runs/${encodeURIComponent(runId)}/items`,
+          query: {
+            platform,
+            category,
+            relationship,
+            creatorId: opts.creatorId?.trim() || void 0,
+            sortBy,
+            offset: offset?.toString(),
+            limit: limit?.toString()
+          },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  },
+  {
+    name: "competitor-research-creators",
+    summary: "Read paginated creators from a competitor research report with post category counts",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--platform <list>", description: "filter by platform(s): TIKTOK,INSTAGRAM,YOUTUBE" },
+      { flags: "--category <list>", description: "filter creators with works in: disclosed,signal,mention" },
+      { flags: "--sort-by <field>", description: "default | followers | posts | disclosed | views (default: default)" },
+      { flags: "--offset <n>", description: "pagination offset (default 0)" },
+      { flags: "--limit <n>", description: "page size, 1\u2013200 (default 50)" }
+    ],
+    async run(opts) {
+      const runId = parseUuid(opts.runId, "--run-id");
+      const platform = parseEnumCsv(opts.platform, PLATFORMS, "--platform", true);
+      const category = parseEnumCsv(opts.category, CATEGORIES, "--category");
+      const sortBy = opts.sortBy ? parseEnumCsv(opts.sortBy, CREATOR_SORTS, "--sort-by") : void 0;
+      const offset = parseIntRange(opts.offset, "--offset", 0, 1e6);
+      const limit = parseIntRange(opts.limit, "--limit", 1, 200);
+      emit(
+        await apiRequest({
+          path: `/competitor-research/runs/${encodeURIComponent(runId)}/creators`,
+          query: {
+            platform,
+            category,
+            sortBy,
+            offset: offset?.toString(),
+            limit: limit?.toString()
+          },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  },
+  {
+    name: "competitor-research-report",
+    summary: "Fetch the complete competitor research report (or save directly to a JSON file with --output)",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--output <path>", description: "write the full report JSON to a local file instead of printing all rows" }
+    ],
+    async run(opts) {
+      const runId = parseUuid(opts.runId, "--run-id");
+      const report = await apiRequest({
+        path: `/competitor-research/runs/${encodeURIComponent(runId)}`,
+        timeoutMs: 6e4
+      });
+      if (opts.output) {
+        writeJsonFile(opts.output, report);
+        emit({
+          id: report.id,
+          status: report.status,
+          webUrl: report.webUrl,
+          summary: report.summary,
+          outputPath: opts.output
+        });
+        return;
+      }
+      emit(report);
+    }
+  },
+  {
+    name: "competitor-research-contacts",
+    summary: "Read verified public contact channels and membership-gated emails for up to 500 creators in a report",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--creators <list>", description: "comma-separated PLATFORM:creatorId pairs (e.g. TIKTOK:12345,INSTAGRAM:67890)" },
+      { flags: "--creators-json <json>", description: "JSON array of { platform, creatorId } objects (1\u2013500)" },
+      { flags: "--include-emails", description: "include verified emails when allowed by account membership (default false)" }
+    ],
+    async run(opts) {
+      const runId = parseUuid(opts.runId, "--run-id");
+      const creators = parseCreatorsInput(opts, 500);
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: `/competitor-research/runs/${encodeURIComponent(runId)}/contacts`,
+          body: { creators, includeEmails: Boolean(opts.includeEmails) },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  },
+  {
+    name: "competitor-research-shortlist",
+    summary: "Add up to 100 verified creators from a competitor research report into an owned EasyKOL project",
+    billing: "free (0 AI credits)",
+    options: [
+      runIdOption,
+      { flags: "--project-id <id>", description: "owned EasyKOL project ID (required)" },
+      { flags: "--creators <list>", description: "comma-separated PLATFORM:creatorId pairs (1\u2013100)" },
+      { flags: "--creators-json <json>", description: "JSON array of { platform, creatorId } objects (1\u2013100)" }
+    ],
+    async run(opts) {
+      const runId = parseUuid(opts.runId, "--run-id");
+      const projectId2 = required(opts.projectId?.trim(), "--project-id");
+      const creators = parseCreatorsInput(opts, 100);
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: `/competitor-research/runs/${encodeURIComponent(runId)}/shortlist`,
+          body: { projectId: projectId2, creators },
+          timeoutMs: 3e4
+        })
+      );
+    }
+  }
+];
+
+// src/search.ts
+var import_node_crypto4 = require("crypto");
+var import_node_fs3 = require("fs");
+var import_node_path3 = require("path");
 var import_node_util = require("util");
 var path = "/intelligent-search";
-var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
+var journalDir = (0, import_node_path3.join)(CONFIG_DIR, "search-tasks");
 function scope() {
   const cfg = loadConfig();
-  return (0, import_node_crypto3.createHash)("sha256").update(
+  return (0, import_node_crypto4.createHash)("sha256").update(
     JSON.stringify([
       cfg.apiKey,
       cfg.email,
@@ -771,25 +1360,25 @@ function scope() {
     ])
   ).digest("hex");
 }
-var searchRequestIdentity = (key2) => (0, import_node_crypto3.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
-var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
+var searchRequestIdentity = (key2) => (0, import_node_crypto4.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
+var file = (id2) => (0, import_node_path3.join)(journalDir, `${id2}.json`);
 function save(entry) {
-  (0, import_node_fs2.mkdirSync)(journalDir, { recursive: true, mode: 448 });
+  (0, import_node_fs3.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   const target = file(entry.identity);
-  const temp = target + "." + (0, import_node_crypto3.randomUUID)() + ".tmp";
+  const temp = target + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
   try {
-    (0, import_node_fs2.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
-    (0, import_node_fs2.renameSync)(temp, target);
+    (0, import_node_fs3.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
+    (0, import_node_fs3.renameSync)(temp, target);
   } finally {
-    (0, import_node_fs2.rmSync)(temp, { force: true });
+    (0, import_node_fs3.rmSync)(temp, { force: true });
   }
 }
 function load(key2) {
   const target = file(searchRequestIdentity(key2));
-  return (0, import_node_fs2.existsSync)(target) ? JSON.parse((0, import_node_fs2.readFileSync)(target, "utf8")) : void 0;
+  return (0, import_node_fs3.existsSync)(target) ? JSON.parse((0, import_node_fs3.readFileSync)(target, "utf8")) : void 0;
 }
 function key(opts) {
-  const value = opts.idempotencyKey ?? (0, import_node_crypto3.randomUUID)();
+  const value = opts.idempotencyKey ?? (0, import_node_crypto4.randomUUID)();
   if (value.length < 8 || value.length > 128)
     fail(EXIT.PARAMS, "--idempotency-key must contain 8\u2013128 characters");
   return value;
@@ -1225,7 +1814,7 @@ async function fillSearch(root, first, opts, deadline, resume) {
       stopReason = "deadline";
       break;
     }
-    const childKey = "fill-" + (0, import_node_crypto3.createHash)("sha256").update(JSON.stringify([root.key, task.taskId])).digest("hex");
+    const childKey = "fill-" + (0, import_node_crypto4.createHash)("sha256").update(JSON.stringify([root.key, task.taskId])).digest("hex");
     const childPath = `${path}/${encodeURIComponent(task.taskId)}/next`;
     const unit = quotedQuota(task.quote) / count;
     if (!Number.isSafeInteger(unit) || unit <= 0 || unit !== root.quotedQuota / tasks[0].batches)
@@ -1289,7 +1878,7 @@ var SEARCH_COMMANDS = [
       if (entry && (roundId(opts) !== void 0 && roundId(opts) !== entry.searchRoundId || suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input) || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to different search parameters");
       if (!entry) {
-        const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto3.randomUUID)() });
+        const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto4.randomUUID)() });
         const fill = fillPlan(opts, input.batchCount);
         const parsed = await prepareSearch(input);
         entry = {
@@ -1324,10 +1913,10 @@ var SEARCH_COMMANDS = [
     async run(opts) {
       const taskId2 = required(opts.taskId, "--task-id");
       const task = await readSearchTask(taskId2, opts);
-      if ((0, import_node_fs2.existsSync)(journalDir))
-        for (const name of (0, import_node_fs2.readdirSync)(journalDir)) {
+      if ((0, import_node_fs3.existsSync)(journalDir))
+        for (const name of (0, import_node_fs3.readdirSync)(journalDir)) {
           if (!name.endsWith(".json")) continue;
-          const entry = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
+          const entry = JSON.parse((0, import_node_fs3.readFileSync)((0, import_node_path3.join)(journalDir, name), "utf8"));
           if (entry.taskId === taskId2 && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task);
         }
@@ -1346,22 +1935,22 @@ var SEARCH_COMMANDS = [
     ],
     async run(opts) {
       const taskId2 = required(opts.taskId, "--task-id");
-      const output = (0, import_node_path2.resolve)(required(opts.output, "--output"));
+      const output = (0, import_node_path3.resolve)(required(opts.output, "--output"));
       if (!output.toLowerCase().endsWith(".xlsx"))
         fail(EXIT.PARAMS, "--output must be an .xlsx file");
-      if ((0, import_node_fs2.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
+      if ((0, import_node_fs3.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
       const bytes = await apiXlsx({
         version: 2,
         path: `${path}/${encodeURIComponent(taskId2)}/export`,
         query: { ...resultFilters(opts), includeEmails: opts.includeEmails }
       });
-      const tempDir = (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
+      const tempDir = (0, import_node_fs3.mkdtempSync)((0, import_node_path3.join)((0, import_node_path3.dirname)(output), ".easykol-export-"));
       try {
-        const temp = (0, import_node_path2.join)(tempDir, "export.xlsx");
-        (0, import_node_fs2.writeFileSync)(temp, bytes, { mode: 384 });
-        (0, import_node_fs2.linkSync)(temp, output);
+        const temp = (0, import_node_path3.join)(tempDir, "export.xlsx");
+        (0, import_node_fs3.writeFileSync)(temp, bytes, { mode: 384 });
+        (0, import_node_fs3.linkSync)(temp, output);
       } finally {
-        (0, import_node_fs2.rmSync)(tempDir, { recursive: true, force: true });
+        (0, import_node_fs3.rmSync)(tempDir, { recursive: true, force: true });
       }
       emit({ taskId: taskId2, output, bytes: bytes.length });
     }
@@ -1421,9 +2010,9 @@ var SEARCH_COMMANDS = [
 ];
 
 // src/discovery.ts
-var import_node_fs3 = require("fs");
-var import_node_crypto4 = require("crypto");
-var import_node_path3 = require("path");
+var import_node_fs4 = require("fs");
+var import_node_crypto5 = require("crypto");
+var import_node_path4 = require("path");
 var import_node_util2 = require("util");
 var fullLaneOptions = {
   "youtube-keyword": ["geo", "lang", "duration", "sort_by", "upload_date"],
@@ -1541,21 +2130,21 @@ function requestBody(kind, opts) {
   if (method === "instagram_keyword") input.contentType = "post";
   return Object.assign(input, objectOption(opts.optionsJson, "--options-json", spec.options ?? []));
 }
-var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
-var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
+var journal = (0, import_node_path4.join)(CONFIG_DIR, "discovery-tasks");
+var receiptPath = (identity, type) => (0, import_node_path4.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
-  (0, import_node_fs3.mkdirSync)(journal, { recursive: true, mode: 448 });
-  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto4.randomUUID)());
-  (0, import_node_fs3.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
+  (0, import_node_fs4.mkdirSync)(journal, { recursive: true, mode: 448 });
+  const tmp = (0, import_node_path4.join)(journal, (0, import_node_crypto5.randomUUID)());
+  (0, import_node_fs4.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
-      (0, import_node_fs3.linkSync)(tmp, path2);
+      (0, import_node_fs4.linkSync)(tmp, path2);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
-    return JSON.parse((0, import_node_fs3.readFileSync)(path2, "utf8"));
+    return JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8"));
   } finally {
-    (0, import_node_fs3.rmSync)(tmp, { force: true });
+    (0, import_node_fs4.rmSync)(tmp, { force: true });
   }
 }
 function taskPath(kind, id2) {
@@ -1570,7 +2159,7 @@ async function status(kind, id2) {
   const task = await apiRequest({ path: taskPath(kind, id2), timeoutMs: 3e4 });
   if (kind === "full-discovery" && task?.taskId === id2) {
     const ref = receiptPath(searchRequestIdentity(`${kind}:task:${id2}`), "reservation");
-    if ((0, import_node_fs3.existsSync)(ref)) settleFullTask(task, JSON.parse((0, import_node_fs3.readFileSync)(ref, "utf8")));
+    if ((0, import_node_fs4.existsSync)(ref)) settleFullTask(task, JSON.parse((0, import_node_fs4.readFileSync)(ref, "utf8")));
   }
   return task;
 }
@@ -1600,10 +2189,10 @@ async function submit2(kind, opts) {
   const id2 = searchRequestIdentity(`${kind}:submission:${key2}`);
   const receipt = receiptPath(id2, "intent");
   const conflict = "This idempotency key belongs to a different discovery request";
-  if ((0, import_node_fs3.existsSync)(receipt) && !(0, import_node_util2.isDeepStrictEqual)(JSON.parse((0, import_node_fs3.readFileSync)(receipt, "utf8")), input))
+  if ((0, import_node_fs4.existsSync)(receipt) && !(0, import_node_util2.isDeepStrictEqual)(JSON.parse((0, import_node_fs4.readFileSync)(receipt, "utf8")), input))
     fail(EXIT.PARAMS, conflict);
   const created = receiptPath(id2, "created");
-  if ((0, import_node_fs3.existsSync)(created)) return emit(await status(kind, JSON.parse((0, import_node_fs3.readFileSync)(created, "utf8"))));
+  if ((0, import_node_fs4.existsSync)(created)) return emit(await status(kind, JSON.parse((0, import_node_fs4.readFileSync)(created, "utf8"))));
   const price = await quote(kind, input);
   let quota = 0;
   if (kind === "source-discovery") {
@@ -1746,7 +2335,7 @@ var DISCOVERY_COMMANDS = [
 ];
 
 // src/hashtag-discovery.ts
-var import_node_fs4 = require("fs");
+var import_node_fs5 = require("fs");
 var import_node_util3 = require("util");
 var rootOption = { flags: "--root-task-id <id>", description: "original TikTok or Instagram source-discovery hashtag task ID" };
 var batchOption = { flags: "--batch-id <id>", description: "stable batch ID (1\u2013100 characters); reuse the same ID to recover a round" };
@@ -1846,7 +2435,7 @@ async function submitRound(opts) {
   const id2 = searchRequestIdentity(`hashtag:batch:${batch}`);
   const path2 = receiptPath(id2, "intent");
   const request = { rootTaskId: root, ...input };
-  const prior = (0, import_node_fs4.existsSync)(path2) ? JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8")) : void 0;
+  const prior = (0, import_node_fs5.existsSync)(path2) ? JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8")) : void 0;
   if (prior && !(0, import_node_util3.isDeepStrictEqual)(prior.request, request)) fail(EXIT.PARAMS, "This batch ID belongs to another round");
   const existing = await readBatch(root, batch, true);
   if (existing) {
@@ -1871,12 +2460,12 @@ async function retryChild(opts) {
   const id2 = searchRequestIdentity(`hashtag:retry:${root}:${child}`);
   const state = await readBatch(root, batch);
   const acknowledged = receiptPath(id2, "created");
-  const knownId = (0, import_node_fs4.existsSync)(acknowledged) ? JSON.parse((0, import_node_fs4.readFileSync)(acknowledged, "utf8")) : void 0;
+  const knownId = (0, import_node_fs5.existsSync)(acknowledged) ? JSON.parse((0, import_node_fs5.readFileSync)(acknowledged, "utf8")) : void 0;
   const replacement = state.tasks.find((t) => t.manualRetryOfTaskId === child || t.taskId === knownId);
   if (replacement) return emit({ task: replacement, batch: state });
   const previous = state.tasks.find((t) => t.taskId === child);
   const path2 = receiptPath(id2, "intent");
-  const prior = (0, import_node_fs4.existsSync)(path2) ? JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8")) : void 0;
+  const prior = (0, import_node_fs5.existsSync)(path2) ? JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8")) : void 0;
   if (prior && prior.batch !== batch) fail(EXIT.PARAMS, "This child retry belongs to a different batch");
   if (!prior && (!previous || previous.status !== "FAILED" || previous.isTerminated))
     fail(EXIT.PARAMS, "The selected child is not a failed, retryable task in this batch");
@@ -1955,24 +2544,24 @@ var HASHTAG_COMMANDS = [
 ];
 
 // src/email.ts
+var import_node_crypto7 = require("crypto");
+var import_node_fs7 = require("fs");
+var import_node_path6 = require("path");
+
+// src/email-trial.ts
 var import_node_crypto6 = require("crypto");
 var import_node_fs6 = require("fs");
 var import_node_path5 = require("path");
-
-// src/email-trial.ts
-var import_node_crypto5 = require("crypto");
-var import_node_fs5 = require("fs");
-var import_node_path4 = require("path");
 var purpose = "email_diagnostics";
 var deviceCodePattern = /^[0-9a-f]{64}$/;
 var trialTokenPattern = /^ekdem_[A-Za-z0-9_-]{43}$/;
-var statePath = (0, import_node_path4.join)(CONFIG_DIR, "email-diagnostics-auth.json");
+var statePath = (0, import_node_path5.join)(CONFIG_DIR, "email-diagnostics-auth.json");
 function apiBase() {
   return (process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE).replace(/\/$/, "");
 }
 function currentState() {
   try {
-    const state = JSON.parse((0, import_node_fs5.readFileSync)(statePath, "utf8"));
+    const state = JSON.parse((0, import_node_fs6.readFileSync)(statePath, "utf8"));
     if (state.apiBase === apiBase() && state.expiresAt > Date.now()) return state;
   } catch (error) {
     if (error.code !== "ENOENT")
@@ -1980,13 +2569,13 @@ function currentState() {
   }
 }
 function saveState(state) {
-  const stagingPath = `${statePath}.${(0, import_node_crypto5.randomUUID)()}.tmp`;
-  (0, import_node_fs5.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
+  const stagingPath = `${statePath}.${(0, import_node_crypto6.randomUUID)()}.tmp`;
+  (0, import_node_fs6.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
   try {
-    (0, import_node_fs5.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
-    (0, import_node_fs5.renameSync)(stagingPath, statePath);
+    (0, import_node_fs6.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
+    (0, import_node_fs6.renameSync)(stagingPath, statePath);
   } finally {
-    (0, import_node_fs5.rmSync)(stagingPath, { force: true });
+    (0, import_node_fs6.rmSync)(stagingPath, { force: true });
   }
 }
 function describe(state) {
@@ -2057,7 +2646,7 @@ async function pollEmailTrialAuthorization() {
   }
   if (data.status === "authorization_pending" || data.status === "slow_down") return describe(state);
   if (data.status === "expired" || data.status === "denied") {
-    (0, import_node_fs5.rmSync)(statePath, { force: true });
+    (0, import_node_fs6.rmSync)(statePath, { force: true });
     return { status: data.status };
   }
   const expiresAt = Date.parse(data.expiresAt ?? "");
@@ -2117,7 +2706,7 @@ async function body(opts) {
   let parsed;
   try {
     parsed = JSON.parse(
-      path2 === "-" ? await readStdin() : (0, import_node_fs6.readFileSync)(path2, "utf8")
+      path2 === "-" ? await readStdin() : (0, import_node_fs7.readFileSync)(path2, "utf8")
     );
   } catch {
     fail(EXIT.PARAMS, "Body must be valid UTF-8 JSON");
@@ -2135,8 +2724,8 @@ function projectTemplatePath(projectId2) {
   const config = loadConfig();
   const email = required(config.email, "EasyKOL account email");
   const apiBase2 = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
-  const key2 = (0, import_node_crypto6.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
-  return (0, import_node_path5.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
+  const key2 = (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
+  return (0, import_node_path6.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
 }
 async function submitEmailChange(options2, reportUncertain) {
   let result;
@@ -2319,7 +2908,7 @@ var EMAIL_COMMANDS = [
       const projectId2 = required(o.projectId, "--project-id");
       const path2 = projectTemplatePath(projectId2);
       try {
-        const { templateId } = JSON.parse((0, import_node_fs6.readFileSync)(path2, "utf8"));
+        const { templateId } = JSON.parse((0, import_node_fs7.readFileSync)(path2, "utf8"));
         emit({ projectId: projectId2, templateId });
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
@@ -2341,13 +2930,13 @@ var EMAIL_COMMANDS = [
       });
       if (template?.id !== templateId)
         fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
-      const temporaryPath = `${path2}.${(0, import_node_crypto6.randomUUID)()}.tmp`;
-      (0, import_node_fs6.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
+      const temporaryPath = `${path2}.${(0, import_node_crypto7.randomUUID)()}.tmp`;
+      (0, import_node_fs7.mkdirSync)((0, import_node_path6.dirname)(path2), { recursive: true, mode: 448 });
       try {
-        (0, import_node_fs6.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
-        (0, import_node_fs6.renameSync)(temporaryPath, path2);
+        (0, import_node_fs7.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
+        (0, import_node_fs7.renameSync)(temporaryPath, path2);
       } finally {
-        (0, import_node_fs6.rmSync)(temporaryPath, { force: true });
+        (0, import_node_fs7.rmSync)(temporaryPath, { force: true });
       }
       emit({ projectId: projectId2, templateId });
     },
@@ -3059,7 +3648,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto7.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto8.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -3250,6 +3839,7 @@ var API_COMMANDS = [
     }
   },
   ...BUDGET_COMMANDS,
+  ...COMPETITOR_RESEARCH_COMMANDS,
   ...SEARCH_COMMANDS,
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,

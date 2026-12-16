@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { BUDGET_COMMANDS } from './budget'
+import { COMPETITOR_RESEARCH_COMMANDS } from './competitor-research'
 import { SEARCH_COMMANDS } from './search'
 import { DISCOVERY_COMMANDS } from './discovery'
 import { HASHTAG_COMMANDS } from './hashtag-discovery'
@@ -612,6 +613,7 @@ export const API_COMMANDS: CommandDef[] = [
     },
   },
   ...BUDGET_COMMANDS,
+  ...COMPETITOR_RESEARCH_COMMANDS,
   ...SEARCH_COMMANDS,
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,

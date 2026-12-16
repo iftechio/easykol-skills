@@ -257,7 +257,7 @@ test('CLI gracefully falls back to local budget enforcement when backend /budget
 })
 
 test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint on HTTP 426', async () => {
-  let latestVersion = '0.7.0'
+  let latestVersion = '0.8.0'
   let seenSkillVersion = null
   const server = createServer((req, res) => {
     const chunks = []
@@ -311,13 +311,13 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     // Newer version advertised -> quota includes skillUpdate + action.hint
     const qNew = await runCli(['quota'], env)
     assert.equal(qNew.code, 0)
-    assert.equal(seenSkillVersion, '0.6.1')
+    assert.equal(seenSkillVersion, '0.7.0')
     assert.equal(qNew.json.data.skillUpdate.updateAvailable, true)
-    assert.equal(qNew.json.data.skillUpdate.latestVersion, '0.7.0')
+    assert.equal(qNew.json.data.skillUpdate.latestVersion, '0.8.0')
     assert.match(qNew.json.action.hint, /npx skills update easykol -y/)
 
     // Same version advertised -> no noise
-    latestVersion = '0.6.1'
+    latestVersion = '0.7.0'
     const qSame = await runCli(['quota'], env)
     assert.equal(qSame.code, 0)
     assert.equal(qSame.json.data.skillUpdate, undefined)

@@ -4,7 +4,11 @@ See [API response status codes](error-codes.md#external-api-response-status-code
 
 Choose a native crawler when the user wants creators from a specific source,
 such as everyone found using a particular TikTok sound or posts under an
-Instagram hashtag. The ordinary search modes `tag` and `keyword` find related
+Instagram hashtag. Do **not** use `source-discovery --method instagram_tagged`
+when the user asks for the website's **按竞品** competitor brand report (which
+reverse-searches TikTok, Instagram, and YouTube works with original posts and
+disclosure classification); use [competitor research](competitor-research.md)
+(`competitor-research-*`) instead. The ordinary search modes `tag` and `keyword` find related
 creators in batches. They cannot confirm that a creator appeared in a named
 platform feed. Use background full discovery when the user asks for the
 website's “关键词／标签达人全量抓取”. A full run can still end at a platform

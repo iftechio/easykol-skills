@@ -1,6 +1,6 @@
 {
   "name": "@easykol/cli",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "EasyKOL CLI \u2014 KOL discovery over the EasyKOL API (used by the easykol agent skill)",
   "bin": {
     "easykol": "dist/index.js"

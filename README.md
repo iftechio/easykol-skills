@@ -24,8 +24,8 @@ Instead of clicking through dashboards or wiring up raw API scripts by hand, ins
                        │
                        ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  1. DISCOVER        AI Search V2 (5 modes) · Lookalikes ·           │
-  │                     Native Crawler Hub · Hashtag Expansion ·        │
+  │  1. DISCOVER        AI Search V2 (5 modes) · Competitor Research ·  │
+  │                     Lookalikes · Native Crawler Hub · Hashtags ·    │
   │                     Background Full Discovery · Round Dedup         │
   └────────────────────┬────────────────────────────────────────────────┘
                        ▼
@@ -75,6 +75,7 @@ Turn any campaign brief into a vetted creator shortlist across YouTube, TikTok, 
 - **Precision Filtering**: Filter by platform, creator region & language, follower range, average or median views/likes, recent publishing window, content taxonomy (`main-category` / `sub-category`), tone, format/scene tags, face-on-camera, contact availability, TikTok Shop presence, TikTok post-level product anchors (`--has-video-cart`), Amazon Partner status, and topic exclusions.
 - **Cross-Search Deduplication & Auto-Fill**: One `searchRoundId` tracks a campaign brief across multiple keywords, tags, angles, or modes. Specify `--target` and `--max-batches` to read free stored pages first and continue batch-by-batch without returning duplicate accounts.
 - **Lookalike Discovery**: Pass any reference creator URL to `similar` to find channels with comparable content and audience positioning.
+- **Competitor Research**: Reverse-search a competitor brand, product, official website/App Store link, or brief across TikTok, Instagram, and YouTube (`competitor-research-*`, [guide](skills/easykol/references/competitor-research.md)) — returns original matched posts, disclosure categories (`disclosed`, `signal`, `mention`), commercial evidence quotes, creator summaries, contact channels, project shortlisting, and the native web report link (`webUrl`).
 
 ### 2. Native Crawler Hub & Background Full Discovery
 

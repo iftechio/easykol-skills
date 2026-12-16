@@ -4,6 +4,32 @@ The production API host is `https://app.easykol.com`. All examples require the
 account's API key and bound email. Paths without a version prefix below use
 `/external/v1`.
 
+## Competitor research (按竞品)
+
+Reverse-search TikTok, Instagram, and/or YouTube works mentioning or collaborating
+with a competitor brand or product, returning original posts, disclosure categories
+(`disclosed`, `signal`, `mention`), commercial relationship labels, evidence quotes,
+creator summaries, and a clickable native web report link (`webUrl`).
+
+Uses the same pricing as the web app: `quick` = **10 AI credits**, `standard` = **20 AI credits**,
+`deep` = **30 AI credits** per new run (charged upfront, no auto-refund on failure).
+All planning, listing, status, report/items/creators reads, contact lookups, and project shortlisting
+endpoints are **free (0 AI credits)**.
+
+| Method and full path | Purpose | Billing |
+|---|---|---|
+| `POST /external/v1/competitor-research/plans` | Generate structured keywords, hashtags, official accounts, per-platform sources, price quote (`charge.quoted`) and `suggestedDateRange` from a brand, website/App Store/social URL, or brief. | Free |
+| `POST /external/v1/competitor-research/runs` | Submit an asynchronous run (`requestId`, `plan`, `fromDate`, `toDate`). Idempotent by `requestId`; identical retries return `replayed: true` with no second charge. | 10 / 20 / 30 AI credits (`quick` / `standard` / `deep`) |
+| `GET /external/v1/competitor-research/runs` | Paginated list of owned runs (`page`, `pageSize` 1–100) with `webUrl`. | Free |
+| `GET /external/v1/competitor-research/runs/by-request/:requestId` | Recover a run receipt (`id`, `submission?`, `webUrl`) by client `requestId`. | Free |
+| `GET /external/v1/competitor-research/runs/:id` | Read full report (`items`, `creators`, `summary`, `progress`, `coverage`, `peopleCoverage`, `failures`, `charge`, `webUrl`). Pass `?summaryOnly=true` for lightweight polling without `items`/`creators`. | Free |
+| `GET /external/v1/competitor-research/runs/:id/items` | Paginated matched works (`platform`, `category`, `relationship`, `creatorId`, `sortBy=default\|views\|likes\|comments\|publishedAt`, `offset`, `limit` 1–200). | Free |
+| `GET /external/v1/competitor-research/runs/:id/creators` | Paginated matched creators with `matchSummary` (`platform`, `category`, `sortBy=default\|followers\|posts\|disclosed\|views`, `offset`, `limit` 1–200). | Free |
+| `POST /external/v1/competitor-research/runs/:id/contacts` | Resolve verified public channels (WhatsApp, LINE, reviewed contact forms) and membership-gated emails (`includeEmails`) for 1–500 creators in the report. | Free |
+| `POST /external/v1/competitor-research/runs/:id/shortlist` | Add 1–100 verified report creators to an owned EasyKOL `projectId`. | Free |
+
+See [competitor research workflow](../skills/easykol/references/competitor-research.md).
+
 ## Crawler hub
 
 The website crawler hub has separate API-key routes in compatible releases.

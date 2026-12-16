@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.6.1'
+export const CLI_VERSION = '0.7.0'
 
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/
 
@@ -212,6 +212,7 @@ function isEmailMutation({ method = 'GET', path }: CallOptions): boolean {
 
 function isDiscoveryCharge({ method, path }: CallOptions): boolean {
   return method === 'POST' && (
+    path === '/competitor-research/runs' ||
     /^\/(?:source|full)-discovery\/tasks(?:\/[^/]+\/settle)?$/.test(path) ||
     /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path)
   )
@@ -247,6 +248,7 @@ export function isBillableApiCall(opts: CallOptions): boolean {
     path === '/audience' ||
     path === '/fake-followers' ||
     path === '/ai-video-analysis' ||
+    path === '/competitor-research/runs' ||
     path === '/creators/recent-posts' ||
     path === '/creators/by-email' ||
     path === '/email/draft' ||
@@ -299,6 +301,10 @@ export function estimateBillablePoints(opts: CallOptions): number {
     return Math.max(1, Math.ceil(count / 5)) / 10
   }
   if (path === '/ai-video-analysis') return 0.5
+  if (path === '/competitor-research/runs') {
+    const depth = (body.plan as { depth?: unknown } | undefined)?.depth
+    return depth === 'quick' ? 10 : depth === 'deep' ? 30 : 20
+  }
   if (path === '/similar') return 1
   if (path === '/fake-followers') return 2
   if (path === '/audience') {

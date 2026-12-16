@@ -2,9 +2,11 @@
 
 See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
 
-`search-v2`, `search-next`, `similar`, `emails`, and `audience` are asynchronous. Search
+`search-v2`, `search-next`, `competitor-research-submit`, `similar`, `emails`, and `audience` are asynchronous. Search
 recovery and result-page semantics are specified in [search-modes.md](search-modes.md).
-After polling stops, continue reading the existing search or audience task by ID.
+Competitor research workflow and recovery by `--request-id` are documented in
+[competitor-research.md](competitor-research.md).
+After polling stops, continue reading the existing search, competitor research, or audience task by ID.
 
 ## Behaviour
 
@@ -24,6 +26,7 @@ The API helper blocks until the task completes or times out, then emits the stan
 | `similar` | 120s | `--timeout <seconds>` |
 | `emails` | 180s | `--timeout <seconds>` |
 | `audience` | 120s | `--timeout <seconds>` |
+| `competitor-research-submit` | returns immediately (600s with `--wait`) | `--wait --timeout <seconds>` |
 
 If a task times out, report that it may still be running. A polling timeout alone
 does not establish that the submission failed.

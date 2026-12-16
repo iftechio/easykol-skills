@@ -1,11 +1,12 @@
 ---
 name: easykol
 description: >-
-  Get EasyKOL creator, recent-post, audience, contact and placement data for
-  YouTube, TikTok and Instagram. Find creators, run Lite Audience screening,
-  manage or export lists, and use the authorized EasyKOL outreach workflow
-  to send and monitor email. The user's own AI analyzes the data and prepares
-  outreach copy. Also supports Feishu Bitable metric backfill.
+  Get EasyKOL creator, recent-post, competitor research, audience, contact and
+  placement data for YouTube, TikTok and Instagram. Find creators, reverse-search
+  competitor brand collaborations, run Lite Audience screening, manage or export
+  lists, and use the authorized EasyKOL outreach workflow to send and monitor
+  email. The user's own AI analyzes the data and prepares outreach copy. Also
+  supports Feishu Bitable metric backfill.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
 # EasyKOL
@@ -20,6 +21,7 @@ directly or after export, and to prepare outreach copy when requested.
 | User goal | Start here |
 |---|---|
 | Find creators by brief, keyword, tag or a similar account. Continue a search or export results. | [Creator discovery and search results](references/search-workflow.md) |
+| Reverse-search competitor brand or product collaborations across TikTok, Instagram and YouTube (按竞品), with original posts and disclosure classification. | [Competitor research](references/competitor-research.md) |
 | Collect creators from platform keywords, hashtags, sounds, followers or following, or start a background full crawl. | [Crawler workflows](references/crawlers.md) |
 | Profile a creator, check recent posts, find contact email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
 | Check whether a creator's actual work meets a campaign brief. | [Creator match review](references/creator-match-review.md) |

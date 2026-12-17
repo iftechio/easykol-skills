@@ -20,7 +20,9 @@ EasyKOL 的独立命令行客户端。通过 Codex、Cursor 或 Claude Code 使�
 printf '%s' "$EASYKOL_API_KEY" | easykol auth --key-stdin --email you@example.com
 ```
 
-配置保存在 `~/.easykol/config.json`。
+配置保存在 `~/.easykol/config.json`。正式请求只使用 `https://app.easykol.com`。如果旧配置指定过其他地址，请清除 `EASYKOL_API_BASE` 并重新运行认证命令。使用本机测试服务时，请使用独立的 `EASYKOL_CONFIG_DIR` 和测试凭据，在认证时用 `--api-base` 指定带端口的回环地址。环境变量不能改变已有凭据的发送地址。
+
+客户端遇到 HTTP 跳转会停止请求。若涉及发送邮件、扣费或创建任务，先核对原请求的状态，再决定是否重试。
 
 ### 2. 检查连接
 

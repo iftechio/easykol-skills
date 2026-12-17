@@ -499,7 +499,7 @@ is specific to V1. For Smart Search Pro in the skill use
 [V2 beta](../skills/easykol/references/pro-pagination.md). To continue a task
 created in the web app, use its web result page.
 
-Async KOL search — one endpoint, three modes: `tag` (tag-direct), `keyword`, `smart` (one-sentence semantic). Returns a `taskId`; poll `GET /web-search/{taskId}` for results. Results are refreshed via RapidAPI (followers, last-published, etc.).
+Async KOL search — one endpoint, three modes: `tag` (tag-direct), `keyword`, `smart` (one-sentence semantic). Returns a `taskId`; poll `GET /web-search/{taskId}` for results. Results include refreshed follower counts and latest publication dates when available.
 
 **Quota cost:** charged on submit as `base × batchCount`, refunded by actual result count on completion — **0 results = no charge**. TikTok/YouTube = 1 task point per batch, Instagram = 2.
 **Rate limit:** 10 req/min

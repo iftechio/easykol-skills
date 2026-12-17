@@ -11,7 +11,7 @@ const {
   finishWorkflowAuthorization,
 } = require('./feishu-easykol-auth.cjs')
 
-const apiOrigin = 'https://talent-marketing-api.aiwaifu.top'
+const apiOrigin = 'https://app.easykol.com'
 const endpoint = apiOrigin + '/external/v1/feishu/creator-metrics'
 const metrics = ['followerCount', 'medianPlayCount']
 const value = (value_type, value) => ({ value_type, value })

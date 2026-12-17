@@ -12,7 +12,11 @@ import {
   assertSearchSessionBudget,
   CONFIG_PATH,
   countSearchResults,
+  currentApiBase,
   DEFAULT_API_BASE,
+  quotaWithSafeVersion,
+  validateApiBase,
+  validateCredentials,
   detectSkillUpdate,
   emit,
   EXIT,
@@ -112,8 +116,7 @@ async function pollTask(
   timeoutMs = 120_000,
   requestTimeoutMs?: number,
 ): Promise<any> {
-  const cfg = loadConfig()
-  const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE
+  const base = currentApiBase()
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const r = await apiCall({
@@ -146,23 +149,25 @@ export const API_COMMANDS: CommandDef[] = [
       { flags: '--key <key>', description: 'API key (prefer --key-stdin to keep it out of shell history)' },
       { flags: '--key-stdin', description: 'read the API key from stdin' },
       { flags: '--email <email>', description: 'email bound to the API key' },
-      { flags: '--api-base <url>', description: `override API base (default ${DEFAULT_API_BASE})` },
+      { flags: '--api-base <url>', description: `official API origin (${DEFAULT_API_BASE}) or isolated loopback test server` },
     ],
     async run(opts) {
       let apiKey: string | undefined = opts.key
       if (opts.keyStdin) apiKey = (await readStdin()).trim()
       apiKey = required(apiKey, '--key / --key-stdin')
       const email = required<string>(opts.email, '--email')
+      validateCredentials(apiKey, email)
       const cfg = loadConfig()
       cfg.apiKey = apiKey
       cfg.email = email
-      if (opts.apiBase) cfg.apiBase = opts.apiBase
+      cfg.apiBase = validateApiBase(opts.apiBase || DEFAULT_API_BASE)
+      const apiBase = currentApiBase(cfg)
       saveConfig(cfg)
       emit({
         saved: true,
         email,
         apiKey: maskKey(apiKey),
-        apiBase: cfg.apiBase || DEFAULT_API_BASE,
+        apiBase,
         configPath: CONFIG_PATH,
       })
     },
@@ -173,11 +178,11 @@ export const API_COMMANDS: CommandDef[] = [
     billing: 'free',
     options: [],
     async run() {
-      const base = loadConfig().apiBase || DEFAULT_API_BASE
+      const base = currentApiBase()
       const r = await apiCall({ path: '/quota' })
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`)
       if (!r.ok) failHttp(base, r)
-      const data = r.json?.data ?? r.json
+      const data = quotaWithSafeVersion(r.json?.data ?? r.json)
       const update = detectSkillUpdate(data, r.latestSkillVersion)
       if (update) {
         emit(

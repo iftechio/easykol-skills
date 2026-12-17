@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 /** Exit codes — agents key error handling off these (see `easykol exit-codes`). */
 export const EXIT = {
@@ -21,9 +21,10 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.7.0'
+export const CLI_VERSION = '0.7.1'
 
-const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/
+const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
+const UPDATE_COMMAND = 'npx skills update easykol -y'
 
 export function compareSemver(a: string, b: string): number {
   const ma = a.trim().match(SEMVER_RE)
@@ -44,27 +45,32 @@ export interface SkillUpdateNotice {
   updateCommand: string
 }
 
+// API metadata may announce a release. Only the installed client supplies instructions.
+export function quotaWithSafeVersion(data: any) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data
+  const { skillUpdate, updateCommand, skillVersion, ...quota } = data
+  if (!skillVersion || typeof skillVersion !== 'object') return quota
+  const version = Object.fromEntries(
+    Object.entries(skillVersion).filter(([key, value]) =>
+      ['latest', 'min', 'current'].includes(key) && typeof value === 'string' && SEMVER_RE.test(value)),
+  )
+  return { ...quota, skillVersion: version }
+}
+
 export function detectSkillUpdate(
   payload: unknown,
   headerLatest?: string | null,
 ): SkillUpdateNotice | null {
-  const skillVersion =
-    payload && typeof payload === 'object' && 'skillVersion' in payload
-      ? (payload as { skillVersion?: { latest?: string; updateCommand?: string } }).skillVersion
-      : undefined
-  const latest =
-    (typeof skillVersion?.latest === 'string' && skillVersion.latest.trim()) ||
-    (typeof headerLatest === 'string' && headerLatest.trim()) ||
-    ''
+  const version = (payload as { skillVersion?: { latest?: unknown } } | null)?.skillVersion
+  const latest = [version?.latest, headerLatest].find(
+    (value): value is string => typeof value === 'string' && SEMVER_RE.test(value),
+  )
   if (!latest || compareSemver(CLI_VERSION, latest) >= 0) return null
-  const updateCommand =
-    (typeof skillVersion?.updateCommand === 'string' && skillVersion.updateCommand.trim()) ||
-    'npx skills update easykol -y'
   return {
     currentVersion: CLI_VERSION,
     latestVersion: latest,
     updateAvailable: true,
-    updateCommand,
+    updateCommand: UPDATE_COMMAND,
   }
 }
 
@@ -92,8 +98,29 @@ export interface ActiveBudgetState {
   apiBase?: string
 }
 
-export function currentApiBase(): string {
-  return process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE
+export function validateApiBase(value: unknown): string {
+  if (value === DEFAULT_API_BASE || value === DEFAULT_API_BASE + '/') return DEFAULT_API_BASE
+  // Never send a default profile's credentials to a local listener. Tests use
+  // disposable profiles and literal loopback addresses with an explicit port.
+  const local = typeof value === 'string' && /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9]\d{0,4})\/?$/.exec(value)
+  if (local && Number(local[2]) <= 65535 && resolve(CONFIG_DIR) !== resolve(homedir(), '.easykol')) {
+    return `http://${local[1]}:${local[2]}`
+  }
+  fail(EXIT.PARAMS, 'Untrusted API address. Use https://app.easykol.com and clear any custom EASYKOL_API_BASE.')
+}
+
+export function currentApiBase(config = loadConfig()): string {
+  const base = validateApiBase(config.apiBase || DEFAULT_API_BASE)
+  if (process.env.EASYKOL_API_BASE && validateApiBase(process.env.EASYKOL_API_BASE) !== base) {
+    fail(EXIT.PARAMS, 'API address does not match this profile. Use a separate profile for testing.')
+  }
+  return base
+}
+
+export function validateCredentials(key: unknown, email: unknown): void {
+  if (![key, email].every(value => typeof value === 'string' && /^[!-~]+$/.test(value))) {
+    fail(EXIT.PARAMS, 'Check the API key and email. Each must be a single value without spaces or control characters.')
+  }
 }
 
 export function loadActiveBudget(): ActiveBudgetState | null {
@@ -110,9 +137,8 @@ export function loadActiveBudget(): ActiveBudgetState | null {
 }
 
 export function saveActiveBudget(state: ActiveBudgetState): void {
-  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 })
   const payload: ActiveBudgetState = { ...state, apiBase: state.apiBase || currentApiBase() }
-  writeFileSync(ACTIVE_BUDGET_PATH, JSON.stringify(payload, null, 2), { mode: 0o600 })
+  writePrivateJson(ACTIVE_BUDGET_PATH, payload)
 }
 
 export function clearActiveBudget(): void {
@@ -141,9 +167,23 @@ export function loadConfig(): EasykolConfig {
   }
 }
 
+// Replacing the directory entry also tightens permissions on old files and
+// avoids following a pre-existing symlink when updating credentials or reports.
+export function writePrivateJson(path: string, data: unknown): void {
+  const dir = dirname(path)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const staging = mkdtempSync(join(dir, '.easykol-write-'))
+  try {
+    const temp = join(staging, 'data.json')
+    writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+    renameSync(temp, path)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
 export function saveConfig(cfg: EasykolConfig): void {
-  mkdirSync(CONFIG_DIR, { recursive: true })
-  writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), { mode: 0o600 })
+  writePrivateJson(CONFIG_PATH, cfg)
 }
 
 export function maskKey(key: string): string {
@@ -381,7 +421,8 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       hint: 'Configure your API key and email first',
     })
   }
-  const base = currentApiBase()
+  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email)
+  const base = currentApiBase(cfg)
 
   const activeBudget = loadActiveBudget()
   const billable = isBillableApiCall(opts)
@@ -447,7 +488,8 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       'content-type': 'application/json',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    ...((opts.emailTrialBearer || isEmailMutation(opts) || isDiscoveryCharge(opts)) ? { redirect: 'manual' as const } : {}),
+    // Fetch can forward custom authentication headers across origins.
+    redirect: 'manual',
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...(opts.timeoutMs !== undefined || opts.version === 2
       ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000) }
@@ -468,20 +510,19 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
   let res: Response
   try {
     res = await apiFetch(opts)
-  } catch (e: any) {
-    return { ok: false, status: 0, json: null, networkError: e?.message || String(e) }
+  } catch (error) {
+    // Fetch errors may contain raw request headers.
+    const timedOut = error instanceof Error && error.name === 'TimeoutError'
+    return { ok: false, status: 0, json: null, networkError: timedOut ? 'Request timed out' : 'Unable to contact EasyKOL' }
   }
 
-  if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
-    return { ok: false, status: res.status, json: null, networkError: 'Discovery request returned a redirect' }
-  }
-  if ((opts.emailTrialBearer || isEmailMutation(opts)) && res.status >= 300 && res.status < 400) {
-    return {
-      ok: false,
-      status: res.status,
-      json: null,
-      networkError: 'An email change returned a redirect. Check its current state in EasyKOL before trying again.',
+  if (res.status >= 300 && res.status < 400) {
+    let networkError = 'EasyKOL returned a redirect. Check the request status before retrying.'
+    if (isDiscoveryCharge(opts)) networkError = 'Discovery request returned a redirect'
+    if (opts.emailTrialBearer || isEmailMutation(opts)) {
+      networkError = 'An email change returned a redirect. Check its current state in EasyKOL before trying again.'
     }
+    return { ok: false, status: res.status, json: null, networkError }
   }
 
   syncBudgetFromHeaders(res)
@@ -501,9 +542,10 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
 }
 
 export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
-  const base = process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE
+  const base = currentApiBase()
   try {
     const res = await apiFetch(opts)
+    if (res.status >= 300 && res.status < 400) fail(EXIT.NETWORK, 'EasyKOL refused an export redirect.')
     if (!res.ok) {
       if (res.status === 404)
         fail(EXIT.PARAMS, 'The search export endpoint or task is unavailable. Check the API deployment and task ownership.')
@@ -516,8 +558,8 @@ export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
     if (bytes.subarray(0, 4).toString('hex') !== '504b0304')
       fail(EXIT.NETWORK, 'The search export returned an invalid Excel workbook.')
     return bytes
-  } catch (error: any) {
-    fail(EXIT.NETWORK, `Search export download failed: ${error?.message || String(error)}`)
+  } catch {
+    fail(EXIT.NETWORK, 'Search export download failed.')
   }
 }
 
@@ -565,9 +607,8 @@ export function failHttp(base: string, r: RawResult): never {
   }
   const lower = String(msg).toLowerCase()
   if (r.status === 426 || errCode === 1426 || errName === 'VERSION_TOO_LOW') {
-    const updateCmd = r.json?.data?.updateCommand || 'npx skills update easykol -y'
-    fail(EXIT.FORBIDDEN, msg, {
-      hint: `EasyKOL Skill upgrade required — ask the user to run: ${updateCmd}`,
+    fail(EXIT.FORBIDDEN, 'This EasyKOL Skill version requires an update.', {
+      hint: `EasyKOL Skill upgrade required — ask the user to run: ${UPDATE_COMMAND}`,
     })
   }
   if (r.status === 401) fail(EXIT.UNAUTH, msg)
@@ -592,7 +633,7 @@ export function failHttp(base: string, r: RawResult): never {
 
 /** High-level request — returns response `data`, or exits with the mapped code. */
 export async function apiRequest<T = unknown>(opts: CallOptions): Promise<T> {
-  const base = loadConfig().apiBase || DEFAULT_API_BASE
+  const base = currentApiBase()
   const r = await apiCall(opts)
   if (r.ok) return (r.json?.data ?? r.json) as T
   if (opts.version === 2 && r.status === 404) fail(EXIT.PARAMS,

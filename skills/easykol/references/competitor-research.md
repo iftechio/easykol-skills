@@ -39,7 +39,7 @@ node "{baseDir}/scripts/api.cjs" competitor-research-plan \
   --platforms TIKTOK,INSTAGRAM,YOUTUBE \
   --depth standard \
   --market US \
-  --output /tmp/competitor-plan.json
+  --output "$HOME/.easykol/competitor-plan.json"
 ```
 
 You can pass `--brand`, `--url` (official site, App Store/Google Play, or official social profile), `--brief` / `--brief-file`, `--products`, `--market`, `--positioning`, and `--scope brand|product`.
@@ -49,7 +49,7 @@ The response includes:
 - `charge.quoted` (10 / 20 / 30 AI credits)
 - `suggestedDateRange` (default 90-day inclusive window `{ fromDate, toDate }`)
 
-Show the proposed brand, products, keywords, hashtags, official accounts, platforms, date range, and quoted credits to the user (or let the user edit `/tmp/competitor-plan.json`) before submitting.
+Show the proposed brand, products, keywords, hashtags, official accounts, platforms, date range, and quoted credits to the user (or let the user edit `"$HOME/.easykol/competitor-plan.json"`) before submitting.
 
 ### 3. Submit the paid run
 
@@ -57,7 +57,7 @@ After the user approves the budget (`budget-start --points <N>`) and plan:
 
 ```sh
 node "{baseDir}/scripts/api.cjs" competitor-research-submit \
-  --plan-file /tmp/competitor-plan.json \
+  --plan-file "$HOME/.easykol/competitor-plan.json" \
   --from-date 2026-09-18 \
   --to-date 2026-12-16 \
   --request-id "comp-insta360-20261216"
@@ -107,7 +107,7 @@ To save the full JSON report locally for scripting or export:
 ```sh
 node "{baseDir}/scripts/api.cjs" competitor-research-report \
   --run-id <run-uuid> \
-  --output /tmp/competitor-report.json
+  --output "$HOME/.easykol/competitor-report.json"
 ```
 
 ### 6. Fetch verified contact channels or shortlist to a project (free)

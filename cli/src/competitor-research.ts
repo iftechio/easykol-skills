@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { readFileSync } from 'node:fs'
 import type { CommandDef, OptionDef } from './commands'
 import {
   apiCall,
@@ -11,6 +10,7 @@ import {
   fail,
   failHttp,
   required,
+  writePrivateJson,
 } from './core'
 
 const PLATFORMS = ['TIKTOK', 'INSTAGRAM', 'YOUTUBE'] as const
@@ -204,12 +204,6 @@ function parseCreatorsInput(opts: Record<string, any>, maxCount: number): Array<
   return validated
 }
 
-function writeJsonFile(path: string, data: unknown): void {
-  const dir = dirname(path)
-  if (dir && dir !== '.') mkdirSync(dir, { recursive: true })
-  writeFileSync(path, JSON.stringify(data, null, 2) + '\n', 'utf8')
-}
-
 async function pollCompetitorRun(runId: string, timeoutMs: number): Promise<any> {
   const base = currentApiBase()
   const deadline = Date.now() + timeoutMs
@@ -296,7 +290,7 @@ export const COMPETITOR_RESEARCH_COMMANDS: CommandDef[] = [
         timeoutMs: 60_000,
       })
       if (opts.output) {
-        writeJsonFile(opts.output, data)
+        writePrivateJson(opts.output, data)
       }
       emit(opts.output ? { ...data, savedPlanPath: opts.output } : data)
     },
@@ -567,7 +561,7 @@ export const COMPETITOR_RESEARCH_COMMANDS: CommandDef[] = [
         timeoutMs: 60_000,
       })
       if (opts.output) {
-        writeJsonFile(opts.output, report)
+        writePrivateJson(opts.output, report)
         emit({
           id: report.id,
           status: report.status,

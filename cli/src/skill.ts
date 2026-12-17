@@ -1,7 +1,7 @@
 // Skill-local API transport. Built into one file with only Node built-in imports.
 import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { API_COMMANDS, describe, type CommandDef } from './commands'
-import { CLI_VERSION, CONFIG_PATH, DEFAULT_API_BASE, emit, EXIT, fail, loadConfig } from './core'
+import { CLI_VERSION, CONFIG_PATH, currentApiBase, emit, EXIT, fail, loadConfig } from './core'
 
 const commands: CommandDef[] = API_COMMANDS.map((command) => command.name === 'auth'
   ? { ...command, options: command.options.filter((o) => !o.flags.startsWith('--key ')) }
@@ -18,10 +18,10 @@ async function main() {
   if (name === 'exit-codes') return emit(EXIT)
   if (name === 'doctor') {
     const cfg = loadConfig()
-    const apiBase = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE
+    const apiBase = currentApiBase(cfg)
     let reachable = false
     try {
-      reachable = (await fetch(apiBase, { method: 'HEAD', signal: AbortSignal.timeout(10_000) })).status < 500
+      reachable = (await fetch(apiBase, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10_000) })).status < 500
     } catch { /* Report connectivity without invoking installers or registries. */ }
     return emit({ runtime: 'skill', node: process.version, nodeOk: Number(process.versions.node.split('.')[0]) > 18 || (Number(process.versions.node.split('.')[0]) === 18 && Number(process.versions.node.split('.')[1]) >= 3),
       configPath: CONFIG_PATH, hasApiKey: Boolean(cfg.apiKey), hasEmail: Boolean(cfg.email), apiBase, reachable })

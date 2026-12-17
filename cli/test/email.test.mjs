@@ -505,20 +505,29 @@ test("other email writes never contact a redirect target", async (t) => {
   assert.deepEqual(redirected, []);
 });
 
-test("email reads and non-email writes retain standard redirect handling", async (t) => {
-  const h = await harness(t, 307);
-  assert.equal((await h.run(["email-records"])).code, 0);
-  assert.equal(
-    (await h.run(["creators-by-email", "--email", "fixture@example.com"])).code,
-    0,
-  );
-  assert.deepEqual(
-    h.requests.map(({ method, path }) => [method, path.split("?")[0]]),
-    [
-      ["GET", "/external/v1/email/records"],
-      ["GET", "/redirected"],
-      ["POST", "/external/v1/creators/by-email"],
-      ["POST", "/redirected"],
-    ],
-  );
+test("authenticated reads, creator lookups and exports stop before a cross-origin redirect", async (t) => {
+  let contacts = 0;
+  const target = createServer((_req, res) => {
+    contacts++;
+    res.end("{}");
+  });
+  await new Promise((resolve) => target.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => target.close(resolve)));
+  const url = `http://127.0.0.1:${target.address().port}/private-location`;
+  const h = await harness(t, 307, url);
+  const dir = mkdtempSync(join(tmpdir(), "easykol-export-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const args of [
+    ["email-records"],
+    ["quota"],
+    ["creators-by-email", "--email", "fixture@example.com"],
+    ["search-export", "--task-id", "web-task", "--output", join(dir, "out.xlsx")],
+  ]) {
+    const result = await h.run(args);
+    assert.equal(result.code, 5, args[0]);
+    assert.match(result.json.error.message, /redirect/);
+    assert.ok(!JSON.stringify(result).includes(url));
+  }
+  assert.equal(h.requests.length, 4);
+  assert.equal(contacts, 0);
 });

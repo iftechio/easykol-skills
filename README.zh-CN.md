@@ -2,7 +2,7 @@
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
 [![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#平台支持矩阵)
 
 [English](README.md) | **简体中文**
@@ -345,4 +345,4 @@ npm run test:skill
 
 ## License
 
-MIT
+[MIT](LICENSE)

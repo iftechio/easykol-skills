@@ -39,7 +39,7 @@ test('verifies excerpts against the saved stdout of creator-recent-posts', async
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'tester@example.com' }))
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: `http://127.0.0.1:${server.address().port}`, apiKey: 'fixture', email: 'tester@example.com' }))
   writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const { stdout } = await promisify(execFile)(process.execPath, [api, 'creator-recent-posts', '--url', profileUrl, '--limit', '2'], {
     env: { EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: `http://127.0.0.1:${server.address().port}` },

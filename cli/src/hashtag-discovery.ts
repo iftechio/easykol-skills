@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { CommandDef } from './commands'
 import {
-  apiCall, apiRequest, DEFAULT_API_BASE, emit, EXIT, fail, failHttp, loadConfig,
+  apiCall, apiRequest, currentApiBase, emit, EXIT, fail, failHttp,
   reconcileSearchTaskBudget, required, reserveSearchTaskBudget,
 } from './core'
 import { charge, intOption, keepReceipt, receiptPath } from './discovery'
@@ -97,7 +97,7 @@ async function readBatch(root: string, batch: string, optional = false): Promise
   const r = await apiCall({ path: batchPath(root, batch), timeoutMs: 30_000 })
   if (!r.ok) {
     if (optional && r.status === 404) return undefined
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, r)
+    failHttp(currentApiBase(), r)
   }
   const data = r.json?.data ?? r.json
   if (data?.rootTaskId !== root || data.batchId !== batch || !Array.isArray(data.items) || !Array.isArray(data.tasks))

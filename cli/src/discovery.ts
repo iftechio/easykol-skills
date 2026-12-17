@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { CommandDef, OptionDef } from './commands'
 import {
-  apiCall, apiRequest, CONFIG_DIR, DEFAULT_API_BASE, emit, EXIT, fail, failHttp, loadConfig,
+  apiCall, apiRequest, CONFIG_DIR, currentApiBase, emit, EXIT, fail, failHttp,
   reconcileSearchTaskBudget, required, reserveSearchTaskBudget,
 } from './core'
 import { searchRequestIdentity } from './search'
@@ -153,7 +153,7 @@ export async function charge(path: string, body: unknown, reservation: string, r
     if (response.networkError || response.status >= 500 || [408, 429].includes(response.status))
       fail(EXIT.NETWORK, recovery)
     if (response.status !== 409) reconcileSearchTaskBudget(reservation, 0)
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, response)
+    failHttp(currentApiBase(), response)
   }
   return response.json?.data ?? response.json
 }

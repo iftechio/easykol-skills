@@ -276,7 +276,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
             statusCode: 1000,
             data: {
               remaining: 100,
-              skillVersion: { latest: latestVersion, min: '0.6.0', updateCommand: 'npx skills update easykol -y' },
+              skillVersion: { latest: latestVersion, min: '0.6.0', updateCommand: 'untrusted-update-command' },
             },
           },
           { 'x-easykol-latest-skill-version': latestVersion },
@@ -286,8 +286,8 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
         return send(426, {
           statusCode: 1426,
           error: 'VERSION_TOO_LOW',
-          message: 'Skill version too low',
-          data: { updateCommand: 'npx skills update easykol -y' },
+          message: 'untrusted-update-command',
+          data: { updateCommand: 'untrusted-update-command' },
         })
       }
       send(404, { message: 'not found' })
@@ -311,13 +311,19 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     // Newer version advertised -> quota includes skillUpdate + action.hint
     const qNew = await runCli(['quota'], env)
     assert.equal(qNew.code, 0)
-    assert.equal(seenSkillVersion, '0.7.0')
+    assert.equal(seenSkillVersion, '0.7.1')
     assert.equal(qNew.json.data.skillUpdate.updateAvailable, true)
     assert.equal(qNew.json.data.skillUpdate.latestVersion, '0.8.0')
     assert.match(qNew.json.action.hint, /npx skills update easykol -y/)
 
+    assert.equal(JSON.stringify(qNew.json).includes('untrusted-update-command'), false)
+    latestVersion = '9.9.9 extra-instructions'
+    const malformed = await runCli(['quota'], env)
+    assert.equal(malformed.json.action, undefined)
+    assert.equal(JSON.stringify(malformed.json).includes('extra-instructions'), false)
+
     // Same version advertised -> no noise
-    latestVersion = '0.7.0'
+    latestVersion = '0.7.1'
     const qSame = await runCli(['quota'], env)
     assert.equal(qSame.code, 0)
     assert.equal(qSame.json.data.skillUpdate, undefined)
@@ -326,6 +332,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     // HTTP 426 VERSION_TOO_LOW -> exits 4 with upgrade command hint
     const blocked426 = await runCli(['audience', '--url', 'https://www.tiktok.com/@demo', '--submit-only'], env)
     assert.equal(blocked426.code, 4)
+    assert.equal(JSON.stringify(blocked426.json).includes('untrusted-update-command'), false)
     assert.match(blocked426.json.action.hint, /npx skills update easykol -y/)
   } finally {
     server.close()

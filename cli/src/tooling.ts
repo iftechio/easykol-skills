@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import type { CommandDef } from './commands'
-import { CLI_VERSION, CONFIG_PATH, DEFAULT_API_BASE, emit, EXIT, loadConfig } from './core'
+import { CLI_VERSION, CONFIG_PATH, currentApiBase, emit, EXIT, loadConfig } from './core'
 
 export const TOOL_COMMANDS: CommandDef[] = [
   {
@@ -10,11 +10,11 @@ export const TOOL_COMMANDS: CommandDef[] = [
     options: [],
     async run() {
       const cfg = loadConfig()
-      const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE
+      const base = currentApiBase(cfg)
       const majorNode = Number(process.versions.node.split('.')[0])
       let reachable = false
       try {
-        const res = await fetch(base, { method: 'HEAD' })
+        const res = await fetch(base, { method: 'HEAD', redirect: 'manual' })
         reachable = res.status < 500
       } catch {
         reachable = false

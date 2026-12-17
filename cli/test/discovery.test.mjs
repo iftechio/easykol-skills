@@ -12,12 +12,11 @@ const entry = process.env.EASYKOL_TEST_ENTRY || fileURLToPath(new URL('../dist/i
 
 test('both discovery families use their own quote, submit, status and paging contracts', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'easykol-discovery-'))
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'test@example.com' }))
   writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const projectId = 'sample'
   const sourceId = 'source-task'
   const fullId = 'full-task'
-  const key = 'ac33dd69-5565-4708-ac41-ee59342c8bfd'
+  const submissionId = '00000000-0000-4000-8000-000000000001'
   const requests = []
   const sourceTask = { taskId: sourceId, projectId, method: 'instagram_keyword', status: 'PROCESSING' }
   const fullTask = { taskId: fullId, projectId, lane: 'instagram-keyword', status: 'COMPLETED', chargedPoints: 2.3 }
@@ -66,6 +65,7 @@ test('both discovery families use their own quote, submit, status and paging con
     res.end(JSON.stringify({ data }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: `http://127.0.0.1:${server.address().port}`, apiKey: 'fixture', email: 'test@example.com' }))
   t.after(async () => {
     await new Promise(resolve => server.close(resolve))
     rmSync(dir, { recursive: true, force: true })
@@ -77,7 +77,7 @@ test('both discovery families use their own quote, submit, status and paging con
   const source = ['--method', 'instagram_keyword', '--project-id', projectId, '--term', 'woodblock', '--count', '200', '--options-json', '{"contentType":"reel","sortType":"clips"}']
   const full = ['--lane', 'instagram-keyword', '--project-id', projectId, '--term', 'woodblock', '--filters-json', '{"hasEmail":true}', '--options-json', '{"searchType":"reel"}']
   const submitSource = ['source-discovery-submit', ...source, '--idempotency-key', sourceKey]
-  const submitFull = ['full-discovery-submit', ...full, '--idempotency-key', key]
+  const submitFull = ['full-discovery-submit', ...full, '--idempotency-key', submissionId]
 
   assert.equal((await run('source-discovery-quote', ...source)).taskPoints, 2)
   assert.deepEqual(requests.at(-1), ['POST', sourceURL + '/quote', sourceBody])
@@ -102,7 +102,7 @@ test('both discovery families use their own quote, submit, status and paging con
   await assert.rejects(run(...submitFull), failure(8, /no quoted cap/))
   assert.equal(requests.some(([method, url]) => method === 'POST' && url === fullURL + '/tasks'), false)
   assert.equal((await run(...submitFull, '--confirm-spend')).taskId, fullId)
-  assert.deepEqual(requests.at(-1), ['POST', fullURL + '/tasks', { ...fullBody, submissionId: key }])
+  assert.deepEqual(requests.at(-1), ['POST', fullURL + '/tasks', { ...fullBody, submissionId }])
   assert.equal((await run('full-discovery-status', '--task-id', fullId)).chargedPoints, 2.3)
   assert.equal(spent(), 43)
   await run(...submitFull)

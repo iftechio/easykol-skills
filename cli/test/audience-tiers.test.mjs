@@ -26,7 +26,7 @@ test('audience submits the selected tier and defaults to 2×', async (t) => {
   })
   t.after(() => new Promise((resolve) => server.close(resolve)))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'test-only', email: 'test@example.com' }))
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: `http://127.0.0.1:${server.address().port}`, apiKey: 'test-only', email: 'test@example.com' }))
   writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const entry = process.env.EASYKOL_TEST_ENTRY
     || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))

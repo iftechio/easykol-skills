@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CONFIG_DIR, DEFAULT_API_BASE, EXIT, fail, loadConfig } from './core'
+import { CONFIG_DIR, DEFAULT_API_BASE, EXIT, fail, currentApiBase } from './core'
 
 const purpose = 'email_diagnostics'
 const deviceCodePattern = /^[0-9a-f]{64}$/
@@ -32,14 +32,10 @@ type DeviceResponse = {
   expiresAt?: string
 }
 
-function apiBase() {
-  return (process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE).replace(/\/$/, '')
-}
-
 function currentState(): State | undefined {
   try {
     const state: State = JSON.parse(readFileSync(statePath, 'utf8'))
-    if (state.apiBase === apiBase() && state.expiresAt > Date.now()) return state
+    if (state.apiBase === currentApiBase() && state.expiresAt > Date.now()) return state
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       fail(EXIT.GENERIC, 'Unable to read the local email check authorization.')
@@ -106,7 +102,7 @@ export async function startEmailTrialAuthorization(newApproval = false) {
   const previous = currentState()
   if (!newApproval && previous) return describe(previous)
 
-  const base = apiBase()
+  const base = currentApiBase()
   const data = await deviceRequest(base, 'code', { deviceName: 'EasyKOL Skill', purpose })
   const { deviceCode, interval, expiresIn } = data
   if (

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.log
+.easykol/
+credentials.json
+feishu-auth.json
+email-diagnostics-auth.json
+.worktrees/
+.DS_Store

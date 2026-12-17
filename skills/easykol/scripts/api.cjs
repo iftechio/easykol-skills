@@ -29,8 +29,9 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.7.0";
-var SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)/;
+var CLI_VERSION = "0.7.1";
+var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
+var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
   const ma = a.trim().match(SEMVER_RE);
   const mb = b.trim().match(SEMVER_RE);
@@ -42,16 +43,26 @@ function compareSemver(a, b) {
   }
   return 0;
 }
+function quotaWithSafeVersion(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { skillUpdate, updateCommand, skillVersion, ...quota } = data;
+  if (!skillVersion || typeof skillVersion !== "object") return quota;
+  const version = Object.fromEntries(
+    Object.entries(skillVersion).filter(([key2, value]) => ["latest", "min", "current"].includes(key2) && typeof value === "string" && SEMVER_RE.test(value))
+  );
+  return { ...quota, skillVersion: version };
+}
 function detectSkillUpdate(payload, headerLatest) {
-  const skillVersion = payload && typeof payload === "object" && "skillVersion" in payload ? payload.skillVersion : void 0;
-  const latest = typeof skillVersion?.latest === "string" && skillVersion.latest.trim() || typeof headerLatest === "string" && headerLatest.trim() || "";
+  const version = payload?.skillVersion;
+  const latest = [version?.latest, headerLatest].find(
+    (value) => typeof value === "string" && SEMVER_RE.test(value)
+  );
   if (!latest || compareSemver(CLI_VERSION, latest) >= 0) return null;
-  const updateCommand = typeof skillVersion?.updateCommand === "string" && skillVersion.updateCommand.trim() || "npx skills update easykol -y";
   return {
     currentVersion: CLI_VERSION,
     latestVersion: latest,
     updateAvailable: true,
-    updateCommand
+    updateCommand: UPDATE_COMMAND
   };
 }
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
@@ -60,8 +71,25 @@ var CONFIG_PATH = (0, import_node_path.join)(CONFIG_DIR, "config.json");
 var ACTIVE_BUDGET_PATH = (0, import_node_path.join)(CONFIG_DIR, "active-budget.json");
 var SEARCH_SESSION_PATH = (0, import_node_path.join)(CONFIG_DIR, "search-session.json");
 var SEARCH_SESSION_TTL_MS = 2 * 60 * 60 * 1e3;
-function currentApiBase() {
-  return process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE;
+function validateApiBase(value) {
+  if (value === DEFAULT_API_BASE || value === DEFAULT_API_BASE + "/") return DEFAULT_API_BASE;
+  const local = typeof value === "string" && /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9]\d{0,4})\/?$/.exec(value);
+  if (local && Number(local[2]) <= 65535 && (0, import_node_path.resolve)(CONFIG_DIR) !== (0, import_node_path.resolve)((0, import_node_os.homedir)(), ".easykol")) {
+    return `http://${local[1]}:${local[2]}`;
+  }
+  fail(EXIT.PARAMS, "Untrusted API address. Use https://app.easykol.com and clear any custom EASYKOL_API_BASE.");
+}
+function currentApiBase(config = loadConfig()) {
+  const base = validateApiBase(config.apiBase || DEFAULT_API_BASE);
+  if (process.env.EASYKOL_API_BASE && validateApiBase(process.env.EASYKOL_API_BASE) !== base) {
+    fail(EXIT.PARAMS, "API address does not match this profile. Use a separate profile for testing.");
+  }
+  return base;
+}
+function validateCredentials(key2, email) {
+  if (![key2, email].every((value) => typeof value === "string" && /^[!-~]+$/.test(value))) {
+    fail(EXIT.PARAMS, "Check the API key and email. Each must be a single value without spaces or control characters.");
+  }
 }
 function loadActiveBudget() {
   try {
@@ -76,9 +104,8 @@ function loadActiveBudget() {
   }
 }
 function saveActiveBudget(state) {
-  (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
   const payload = { ...state, apiBase: state.apiBase || currentApiBase() };
-  (0, import_node_fs.writeFileSync)(ACTIVE_BUDGET_PATH, JSON.stringify(payload, null, 2), { mode: 384 });
+  writePrivateJson(ACTIVE_BUDGET_PATH, payload);
 }
 function clearActiveBudget() {
   (0, import_node_fs.rmSync)(ACTIVE_BUDGET_PATH, { force: true });
@@ -91,9 +118,20 @@ function loadConfig() {
     return {};
   }
 }
+function writePrivateJson(path2, data) {
+  const dir = (0, import_node_path.dirname)(path2);
+  (0, import_node_fs.mkdirSync)(dir, { recursive: true, mode: 448 });
+  const staging = (0, import_node_fs.mkdtempSync)((0, import_node_path.join)(dir, ".easykol-write-"));
+  try {
+    const temp = (0, import_node_path.join)(staging, "data.json");
+    (0, import_node_fs.writeFileSync)(temp, JSON.stringify(data, null, 2) + "\n", { mode: 384, flag: "wx" });
+    (0, import_node_fs.renameSync)(temp, path2);
+  } finally {
+    (0, import_node_fs.rmSync)(staging, { recursive: true, force: true });
+  }
+}
 function saveConfig(cfg) {
-  (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true });
-  (0, import_node_fs.writeFileSync)(CONFIG_PATH, JSON.stringify(cfg, null, 2), { mode: 384 });
+  writePrivateJson(CONFIG_PATH, cfg);
 }
 function maskKey(key2) {
   if (key2.length <= 8) return "****";
@@ -261,7 +299,8 @@ async function apiFetch(opts) {
       hint: "Configure your API key and email first"
     });
   }
-  const base = currentApiBase();
+  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email);
+  const base = currentApiBase(cfg);
   const activeBudget = loadActiveBudget();
   const billable = isBillableApiCall(opts);
   if (billable) {
@@ -313,7 +352,8 @@ async function apiFetch(opts) {
       "content-type": "application/json"
     },
     body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0,
-    ...opts.emailTrialBearer || isEmailMutation(opts) || isDiscoveryCharge(opts) ? { redirect: "manual" } : {},
+    // Fetch can forward custom authentication headers across origins.
+    redirect: "manual",
     // Preserve V1's existing timeout behavior. Only V2 defaults to a request deadline.
     ...opts.timeoutMs !== void 0 || opts.version === 2 ? { signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4) } : {}
   });
@@ -329,19 +369,17 @@ async function apiCall(opts) {
   let res;
   try {
     res = await apiFetch(opts);
-  } catch (e) {
-    return { ok: false, status: 0, json: null, networkError: e?.message || String(e) };
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    return { ok: false, status: 0, json: null, networkError: timedOut ? "Request timed out" : "Unable to contact EasyKOL" };
   }
-  if (isDiscoveryCharge(opts) && res.status >= 300 && res.status < 400) {
-    return { ok: false, status: res.status, json: null, networkError: "Discovery request returned a redirect" };
-  }
-  if ((opts.emailTrialBearer || isEmailMutation(opts)) && res.status >= 300 && res.status < 400) {
-    return {
-      ok: false,
-      status: res.status,
-      json: null,
-      networkError: "An email change returned a redirect. Check its current state in EasyKOL before trying again."
-    };
+  if (res.status >= 300 && res.status < 400) {
+    let networkError = "EasyKOL returned a redirect. Check the request status before retrying.";
+    if (isDiscoveryCharge(opts)) networkError = "Discovery request returned a redirect";
+    if (opts.emailTrialBearer || isEmailMutation(opts)) {
+      networkError = "An email change returned a redirect. Check its current state in EasyKOL before trying again.";
+    }
+    return { ok: false, status: res.status, json: null, networkError };
   }
   syncBudgetFromHeaders(res);
   if (res.ok && !res.headers.get("x-budget-id")) {
@@ -358,9 +396,10 @@ async function apiCall(opts) {
   return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion };
 }
 async function apiXlsx(opts) {
-  const base = process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE;
+  const base = currentApiBase();
   try {
     const res = await apiFetch(opts);
+    if (res.status >= 300 && res.status < 400) fail(EXIT.NETWORK, "EasyKOL refused an export redirect.");
     if (!res.ok) {
       if (res.status === 404)
         fail(EXIT.PARAMS, "The search export endpoint or task is unavailable. Check the API deployment and task ownership.");
@@ -373,8 +412,8 @@ async function apiXlsx(opts) {
     if (bytes.subarray(0, 4).toString("hex") !== "504b0304")
       fail(EXIT.NETWORK, "The search export returned an invalid Excel workbook.");
     return bytes;
-  } catch (error) {
-    fail(EXIT.NETWORK, `Search export download failed: ${error?.message || String(error)}`);
+  } catch {
+    fail(EXIT.NETWORK, "Search export download failed.");
   }
 }
 function failHttp(base, r) {
@@ -408,9 +447,8 @@ function failHttp(base, r) {
   }
   const lower = String(msg).toLowerCase();
   if (r.status === 426 || errCode === 1426 || errName === "VERSION_TOO_LOW") {
-    const updateCmd = r.json?.data?.updateCommand || "npx skills update easykol -y";
-    fail(EXIT.FORBIDDEN, msg, {
-      hint: `EasyKOL Skill upgrade required \u2014 ask the user to run: ${updateCmd}`
+    fail(EXIT.FORBIDDEN, "This EasyKOL Skill version requires an update.", {
+      hint: `EasyKOL Skill upgrade required \u2014 ask the user to run: ${UPDATE_COMMAND}`
     });
   }
   if (r.status === 401) fail(EXIT.UNAUTH, msg);
@@ -427,7 +465,7 @@ function failHttp(base, r) {
   fail(EXIT.GENERIC, msg);
 }
 async function apiRequest(opts) {
-  const base = loadConfig().apiBase || DEFAULT_API_BASE;
+  const base = currentApiBase();
   const r = await apiCall(opts);
   if (r.ok) return r.json?.data ?? r.json;
   if (opts.version === 2 && r.status === 404) fail(
@@ -437,11 +475,11 @@ async function apiRequest(opts) {
   failHttp(base, r);
 }
 function readStdin() {
-  return new Promise((resolve2) => {
+  return new Promise((resolve3) => {
     let buf = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (c) => buf += c);
-    process.stdin.on("end", () => resolve2(buf));
+    process.stdin.on("end", () => resolve3(buf));
   });
 }
 function searchSessionBudget() {
@@ -761,7 +799,6 @@ var BUDGET_COMMANDS = [
 // src/competitor-research.ts
 var import_node_crypto3 = require("crypto");
 var import_node_fs2 = require("fs");
-var import_node_path2 = require("path");
 var PLATFORMS = ["TIKTOK", "INSTAGRAM", "YOUTUBE"];
 var DEPTHS = ["quick", "standard", "deep"];
 var CATEGORIES = ["disclosed", "signal", "mention"];
@@ -929,11 +966,6 @@ function parseCreatorsInput(opts, maxCount) {
   }
   return validated;
 }
-function writeJsonFile(path2, data) {
-  const dir = (0, import_node_path2.dirname)(path2);
-  if (dir && dir !== ".") (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
-  (0, import_node_fs2.writeFileSync)(path2, JSON.stringify(data, null, 2) + "\n", "utf8");
-}
 async function pollCompetitorRun(runId, timeoutMs) {
   const base = currentApiBase();
   const deadline = Date.now() + timeoutMs;
@@ -951,7 +983,7 @@ async function pollCompetitorRun(runId, timeoutMs) {
       return run;
     }
     const waitMs = Math.min(1e4, Math.max(0, deadline - Date.now()));
-    if (waitMs > 0) await new Promise((resolve2) => setTimeout(resolve2, waitMs));
+    if (waitMs > 0) await new Promise((resolve3) => setTimeout(resolve3, waitMs));
   }
   fail(
     EXIT.GENERIC,
@@ -1018,7 +1050,7 @@ var COMPETITOR_RESEARCH_COMMANDS = [
         timeoutMs: 6e4
       });
       if (opts.output) {
-        writeJsonFile(opts.output, data);
+        writePrivateJson(opts.output, data);
       }
       emit(opts.output ? { ...data, savedPlanPath: opts.output } : data);
     }
@@ -1281,7 +1313,7 @@ var COMPETITOR_RESEARCH_COMMANDS = [
         timeoutMs: 6e4
       });
       if (opts.output) {
-        writeJsonFile(opts.output, report);
+        writePrivateJson(opts.output, report);
         emit({
           id: report.id,
           status: report.status,
@@ -1346,22 +1378,22 @@ var COMPETITOR_RESEARCH_COMMANDS = [
 // src/search.ts
 var import_node_crypto4 = require("crypto");
 var import_node_fs3 = require("fs");
-var import_node_path3 = require("path");
+var import_node_path2 = require("path");
 var import_node_util = require("util");
 var path = "/intelligent-search";
-var journalDir = (0, import_node_path3.join)(CONFIG_DIR, "search-tasks");
+var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
 function scope() {
   const cfg = loadConfig();
   return (0, import_node_crypto4.createHash)("sha256").update(
     JSON.stringify([
       cfg.apiKey,
       cfg.email,
-      process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE
+      currentApiBase(cfg)
     ])
   ).digest("hex");
 }
 var searchRequestIdentity = (key2) => (0, import_node_crypto4.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
-var file = (id2) => (0, import_node_path3.join)(journalDir, `${id2}.json`);
+var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs3.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   const target = file(entry.identity);
@@ -1681,7 +1713,7 @@ async function poll(entry, initial, opts, deadline, requireFinal) {
   let task = initial;
   while (opts.wait !== false && (requireFinal || !task.resultsReady) && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
     await new Promise(
-      (resolve2) => setTimeout(resolve2, Math.min(3e3, Math.max(0, deadline - Date.now())))
+      (resolve3) => setTimeout(resolve3, Math.min(3e3, Math.max(0, deadline - Date.now())))
     );
     const r = await apiCall({
       version: 2,
@@ -1744,7 +1776,7 @@ async function submit(entry, opts, refill = false) {
         EXIT.PARAMS,
         "External search v2 is unavailable. Deploy the v2 backend first; no automatic V1 fallback."
       );
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, r);
+    failHttp(currentApiBase(), r);
   }
   const task = r.json?.data ?? r.json;
   if (!task?.taskId || typeof task.status !== "string")
@@ -1916,7 +1948,7 @@ var SEARCH_COMMANDS = [
       if ((0, import_node_fs3.existsSync)(journalDir))
         for (const name of (0, import_node_fs3.readdirSync)(journalDir)) {
           if (!name.endsWith(".json")) continue;
-          const entry = JSON.parse((0, import_node_fs3.readFileSync)((0, import_node_path3.join)(journalDir, name), "utf8"));
+          const entry = JSON.parse((0, import_node_fs3.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
           if (entry.taskId === taskId2 && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task);
         }
@@ -1935,7 +1967,7 @@ var SEARCH_COMMANDS = [
     ],
     async run(opts) {
       const taskId2 = required(opts.taskId, "--task-id");
-      const output = (0, import_node_path3.resolve)(required(opts.output, "--output"));
+      const output = (0, import_node_path2.resolve)(required(opts.output, "--output"));
       if (!output.toLowerCase().endsWith(".xlsx"))
         fail(EXIT.PARAMS, "--output must be an .xlsx file");
       if ((0, import_node_fs3.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
@@ -1944,9 +1976,9 @@ var SEARCH_COMMANDS = [
         path: `${path}/${encodeURIComponent(taskId2)}/export`,
         query: { ...resultFilters(opts), includeEmails: opts.includeEmails }
       });
-      const tempDir = (0, import_node_fs3.mkdtempSync)((0, import_node_path3.join)((0, import_node_path3.dirname)(output), ".easykol-export-"));
+      const tempDir = (0, import_node_fs3.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
       try {
-        const temp = (0, import_node_path3.join)(tempDir, "export.xlsx");
+        const temp = (0, import_node_path2.join)(tempDir, "export.xlsx");
         (0, import_node_fs3.writeFileSync)(temp, bytes, { mode: 384 });
         (0, import_node_fs3.linkSync)(temp, output);
       } finally {
@@ -2012,7 +2044,7 @@ var SEARCH_COMMANDS = [
 // src/discovery.ts
 var import_node_fs4 = require("fs");
 var import_node_crypto5 = require("crypto");
-var import_node_path4 = require("path");
+var import_node_path3 = require("path");
 var import_node_util2 = require("util");
 var fullLaneOptions = {
   "youtube-keyword": ["geo", "lang", "duration", "sort_by", "upload_date"],
@@ -2130,11 +2162,11 @@ function requestBody(kind, opts) {
   if (method === "instagram_keyword") input.contentType = "post";
   return Object.assign(input, objectOption(opts.optionsJson, "--options-json", spec.options ?? []));
 }
-var journal = (0, import_node_path4.join)(CONFIG_DIR, "discovery-tasks");
-var receiptPath = (identity, type) => (0, import_node_path4.join)(journal, `${identity}.${type}.json`);
+var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
+var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
   (0, import_node_fs4.mkdirSync)(journal, { recursive: true, mode: 448 });
-  const tmp = (0, import_node_path4.join)(journal, (0, import_node_crypto5.randomUUID)());
+  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto5.randomUUID)());
   (0, import_node_fs4.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
@@ -2177,7 +2209,7 @@ async function charge(path2, body2, reservation, recovery) {
     if (response.networkError || response.status >= 500 || [408, 429].includes(response.status))
       fail(EXIT.NETWORK, recovery);
     if (response.status !== 409) reconcileSearchTaskBudget(reservation, 0);
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, response);
+    failHttp(currentApiBase(), response);
   }
   return response.json?.data ?? response.json;
 }
@@ -2418,7 +2450,7 @@ async function readBatch(root, batch, optional = false) {
   const r = await apiCall({ path: batchPath(root, batch), timeoutMs: 3e4 });
   if (!r.ok) {
     if (optional && r.status === 404) return void 0;
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, r);
+    failHttp(currentApiBase(), r);
   }
   const data = r.json?.data ?? r.json;
   if (data?.rootTaskId !== root || data.batchId !== batch || !Array.isArray(data.items) || !Array.isArray(data.tasks))
@@ -2546,23 +2578,20 @@ var HASHTAG_COMMANDS = [
 // src/email.ts
 var import_node_crypto7 = require("crypto");
 var import_node_fs7 = require("fs");
-var import_node_path6 = require("path");
+var import_node_path5 = require("path");
 
 // src/email-trial.ts
 var import_node_crypto6 = require("crypto");
 var import_node_fs6 = require("fs");
-var import_node_path5 = require("path");
+var import_node_path4 = require("path");
 var purpose = "email_diagnostics";
 var deviceCodePattern = /^[0-9a-f]{64}$/;
 var trialTokenPattern = /^ekdem_[A-Za-z0-9_-]{43}$/;
-var statePath = (0, import_node_path5.join)(CONFIG_DIR, "email-diagnostics-auth.json");
-function apiBase() {
-  return (process.env.EASYKOL_API_BASE || loadConfig().apiBase || DEFAULT_API_BASE).replace(/\/$/, "");
-}
+var statePath = (0, import_node_path4.join)(CONFIG_DIR, "email-diagnostics-auth.json");
 function currentState() {
   try {
     const state = JSON.parse((0, import_node_fs6.readFileSync)(statePath, "utf8"));
-    if (state.apiBase === apiBase() && state.expiresAt > Date.now()) return state;
+    if (state.apiBase === currentApiBase() && state.expiresAt > Date.now()) return state;
   } catch (error) {
     if (error.code !== "ENOENT")
       fail(EXIT.GENERIC, "Unable to read the local email check authorization.");
@@ -2617,7 +2646,7 @@ function verificationLink(value, userCode) {
 async function startEmailTrialAuthorization(newApproval = false) {
   const previous = currentState();
   if (!newApproval && previous) return describe(previous);
-  const base = apiBase();
+  const base = currentApiBase();
   const data = await deviceRequest(base, "code", { deviceName: "EasyKOL Skill", purpose });
   const { deviceCode, interval, expiresIn } = data;
   if (data.purpose !== purpose || typeof deviceCode !== "string" || !deviceCodePattern.test(deviceCode) || typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 60 || typeof expiresIn !== "number" || !Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 1800) fail(EXIT.UNAUTH, "EasyKOL did not return email check authorization details.");
@@ -2723,9 +2752,9 @@ function requestId(value) {
 function projectTemplatePath(projectId2) {
   const config = loadConfig();
   const email = required(config.email, "EasyKOL account email");
-  const apiBase2 = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
-  const key2 = (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify([apiBase2, email.trim().toLowerCase(), projectId2])).digest("hex");
-  return (0, import_node_path6.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
+  const apiBase = currentApiBase(config);
+  const key2 = (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify([apiBase, email.trim().toLowerCase(), projectId2])).digest("hex");
+  return (0, import_node_path5.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
 }
 async function submitEmailChange(options2, reportUncertain) {
   let result;
@@ -2745,7 +2774,7 @@ async function submitEmailChange(options2, reportUncertain) {
     fail(EXIT.NETWORK, "This email request already exists. Check its status before continuing.", {
       hint: `Use email-request-status --request-id ${conflict.requestId}.`
     });
-  return failHttp(loadConfig().apiBase || DEFAULT_API_BASE, result);
+  return failHttp(currentApiBase(), result);
 }
 function failUncertainSend(originalRequestId) {
   fail(
@@ -2931,7 +2960,7 @@ var EMAIL_COMMANDS = [
       if (template?.id !== templateId)
         fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
       const temporaryPath = `${path2}.${(0, import_node_crypto7.randomUUID)()}.tmp`;
-      (0, import_node_fs7.mkdirSync)((0, import_node_path6.dirname)(path2), { recursive: true, mode: 448 });
+      (0, import_node_fs7.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
       try {
         (0, import_node_fs7.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
         (0, import_node_fs7.renameSync)(temporaryPath, path2);
@@ -3346,8 +3375,7 @@ async function readApiCapabilities() {
   return quota?.capabilities;
 }
 async function pollTask(path2, intervalMs = 3e3, timeoutMs = 12e4, requestTimeoutMs) {
-  const cfg = loadConfig();
-  const base = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
+  const base = currentApiBase();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const r = await apiCall({
@@ -3375,23 +3403,25 @@ var API_COMMANDS = [
       { flags: "--key <key>", description: "API key (prefer --key-stdin to keep it out of shell history)" },
       { flags: "--key-stdin", description: "read the API key from stdin" },
       { flags: "--email <email>", description: "email bound to the API key" },
-      { flags: "--api-base <url>", description: `override API base (default ${DEFAULT_API_BASE})` }
+      { flags: "--api-base <url>", description: `official API origin (${DEFAULT_API_BASE}) or isolated loopback test server` }
     ],
     async run(opts) {
       let apiKey = opts.key;
       if (opts.keyStdin) apiKey = (await readStdin()).trim();
       apiKey = required(apiKey, "--key / --key-stdin");
       const email = required(opts.email, "--email");
+      validateCredentials(apiKey, email);
       const cfg = loadConfig();
       cfg.apiKey = apiKey;
       cfg.email = email;
-      if (opts.apiBase) cfg.apiBase = opts.apiBase;
+      cfg.apiBase = validateApiBase(opts.apiBase || DEFAULT_API_BASE);
+      const apiBase = currentApiBase(cfg);
       saveConfig(cfg);
       emit({
         saved: true,
         email,
         apiKey: maskKey(apiKey),
-        apiBase: cfg.apiBase || DEFAULT_API_BASE,
+        apiBase,
         configPath: CONFIG_PATH
       });
     }
@@ -3402,11 +3432,11 @@ var API_COMMANDS = [
     billing: "free",
     options: [],
     async run() {
-      const base = loadConfig().apiBase || DEFAULT_API_BASE;
+      const base = currentApiBase();
       const r = await apiCall({ path: "/quota" });
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
       if (!r.ok) failHttp(base, r);
-      const data = r.json?.data ?? r.json;
+      const data = quotaWithSafeVersion(r.json?.data ?? r.json);
       const update = detectSkillUpdate(data, r.latestSkillVersion);
       if (update) {
         emit(
@@ -3869,10 +3899,10 @@ async function main() {
   if (name === "exit-codes") return emit(EXIT);
   if (name === "doctor") {
     const cfg = loadConfig();
-    const apiBase2 = process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE;
+    const apiBase = currentApiBase(cfg);
     let reachable = false;
     try {
-      reachable = (await fetch(apiBase2, { method: "HEAD", signal: AbortSignal.timeout(1e4) })).status < 500;
+      reachable = (await fetch(apiBase, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(1e4) })).status < 500;
     } catch {
     }
     return emit({
@@ -3882,7 +3912,7 @@ async function main() {
       configPath: CONFIG_PATH,
       hasApiKey: Boolean(cfg.apiKey),
       hasEmail: Boolean(cfg.email),
-      apiBase: apiBase2,
+      apiBase,
       reachable
     });
   }

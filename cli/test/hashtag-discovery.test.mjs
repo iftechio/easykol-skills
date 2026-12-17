@@ -12,7 +12,6 @@ const entry = process.env.EASYKOL_TEST_ENTRY || fileURLToPath(new URL('../dist/i
 
 test('hashtag selection, continuation and child recovery quote exact steps and retain task, batch and page identity', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'easykol-tags-'))
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'test@example.com' }))
   writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({ budgetId: 'bgt_fixture', status: 'ACTIVE', label: null, maxPoints: 1000, spentPoints: 0, reservedPoints: 0, remainingPoints: 1000 }))
   const roots = {
     tt: { rootTaskId: 'tt', platform: 'TIKTOK', videoStep: 300, maxVideoCount: 2100, pointsPerStep: 1,
@@ -64,6 +63,7 @@ test('hashtag selection, continuation and child recovery quote exact steps and r
     res.end(JSON.stringify({ data }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: `http://127.0.0.1:${server.address().port}`, apiKey: 'fixture', email: 'test@example.com' }))
   t.after(async () => { await new Promise(resolve => server.close(resolve)); rmSync(dir, { force: true, recursive: true }) })
   const env = { EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: `http://127.0.0.1:${server.address().port}`, EASYKOL_SEARCH_SESSION_BUDGET: '20' }
   const run = async (op, ...args) => JSON.parse((await promisify(execFile)(process.execPath, [entry, 'hashtag-discovery-' + op, ...args], { env, timeout: 7000 })).stdout).data

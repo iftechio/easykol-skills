@@ -12,7 +12,7 @@ import {
   fail,
   failHttp,
   loadConfig,
-  DEFAULT_API_BASE,
+  currentApiBase,
   readStdin,
   required,
 } from "./core";
@@ -79,7 +79,7 @@ function requestId(value: unknown): string {
 function projectTemplatePath(projectId: string): string {
   const config = loadConfig();
   const email = required(config.email, "EasyKOL account email");
-  const apiBase = process.env.EASYKOL_API_BASE || config.apiBase || DEFAULT_API_BASE;
+  const apiBase = currentApiBase(config);
   const key = createHash("sha256").update(JSON.stringify([apiBase, email.trim().toLowerCase(), projectId])).digest("hex");
   return join(CONFIG_DIR, "email-template-preferences", `${key}.json`);
 }
@@ -108,7 +108,7 @@ async function submitEmailChange(
     fail(EXIT.NETWORK, "This email request already exists. Check its status before continuing.", {
       hint: `Use email-request-status --request-id ${conflict.requestId}.`,
     });
-  return failHttp(loadConfig().apiBase || DEFAULT_API_BASE, result);
+  return failHttp(currentApiBase(), result);
 }
 
 function failUncertainSend(originalRequestId?: string): never {

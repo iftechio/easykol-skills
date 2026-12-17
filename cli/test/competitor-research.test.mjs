@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -175,7 +175,7 @@ test('competitor research commands plan, submit under budget, recover by request
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', email: 'user@example.com' }))
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: base, apiKey: 'fixture', email: 'user@example.com' }))
   const run = createRunner(dir, base)
 
   // 1. Plan generation is free and works without an active budget
@@ -184,6 +184,7 @@ test('competitor research commands plan, submit under budget, recover by request
   ).data
   assert.equal(planOut.brand, 'AcmeCam')
   assert.equal(planOut.savedPlanPath, planFile)
+  assert.equal(statSync(planFile).mode & 0o777, 0o600)
   assert.equal(JSON.parse(readFileSync(planFile, 'utf8')).brand, 'AcmeCam')
 
   // 2. Submitting without an active user budget is blocked locally with exit code 8
@@ -240,6 +241,7 @@ test('competitor research commands plan, submit under budget, recover by request
     (await run(['competitor-research-report', '--run-id', runId, '--output', reportFile])).stdout,
   ).data
   assert.equal(reportOut.outputPath, reportFile)
+  assert.equal(statSync(reportFile).mode & 0o777, 0o600)
   assert.equal(JSON.parse(readFileSync(reportFile, 'utf8')).items[0].postId, 'p1')
 
   const contactsOut = JSON.parse(

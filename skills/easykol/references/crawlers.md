@@ -32,11 +32,10 @@ Followers means accounts following that creator. For Instagram recommended
 lists, use an Instagram profile URL. With several seeds, use `--seeds` for
 Instagram recommended lists or TikTok following. Use comma-separated values.
 
-The Instagram Explore Feed card opens the EasyKOL browser extension guide.
-Once the user has profile URLs from the extension, `instagram_recommended_list`
-can collect the supplied list. It requires those URLs as input. The website's
-**More** menu opens the additional platforms guide
-for X, Threads, Twitch and LinkedIn. Direct users there for those platforms.
+On the [EasyKOL website](https://app.easykol.com), open the crawler hub.
+Select **Instagram Explore Feed** for the browser extension guide. Pass the
+collected profile URLs to `instagram_recommended_list`. For X, Threads,
+Twitch and LinkedIn, open **More** in the hub for the current guide.
 
 ## Ordinary sources
 

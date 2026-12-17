@@ -18,7 +18,7 @@ import {
   apiRequest,
   apiXlsx,
   CONFIG_DIR,
-  DEFAULT_API_BASE,
+  currentApiBase,
   emit,
   EXIT,
   fail,
@@ -51,7 +51,7 @@ function scope() {
       JSON.stringify([
         cfg.apiKey,
         cfg.email,
-        process.env.EASYKOL_API_BASE || cfg.apiBase || DEFAULT_API_BASE,
+        currentApiBase(cfg),
       ]),
     )
     .digest('hex')
@@ -469,7 +469,7 @@ async function submit(entry: Journal, opts: any, refill = false) {
         EXIT.PARAMS,
         'External search v2 is unavailable. Deploy the v2 backend first; no automatic V1 fallback.',
       )
-    failHttp(loadConfig().apiBase || DEFAULT_API_BASE, r)
+    failHttp(currentApiBase(), r)
   }
   const task = r.json?.data ?? r.json
   if (!task?.taskId || typeof task.status !== 'string')

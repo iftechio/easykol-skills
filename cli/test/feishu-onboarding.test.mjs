@@ -30,6 +30,7 @@ function fixture(t) {
     global.fetch = async (url, options) => {
       const mode = process.env.FEISHU_HTTP_FIXTURE
       assert.notEqual(mode, 'none')
+      assert.equal(options.redirect, 'error')
       if (url === 'https://app.easykol.com/api/device-auth/code') {
         assert.equal(options.method, 'POST')
         assert.equal(JSON.parse(options.body).purpose, 'feishu_credentials')
@@ -77,7 +78,9 @@ function fixture(t) {
       .digest('hex').slice(0, 32)
     assert.equal(definition.client_token, expectedCreateToken)
     assert.equal(statSync('workflow.json').mode & 0o777, 0o600)
-    assert.deepEqual(definition.steps.find((step) => step.id === 'lookup').data.headers, [
+    const lookup = definition.steps.find((step) => step.id === 'lookup').data
+    assert.deepEqual(lookup.url, [{ value_type: 'text', value: 'https://app.easykol.com/external/v1/feishu/creator-metrics' }])
+    assert.deepEqual(lookup.headers, [
       { key: 'ek-api-key', value: [{ value_type: 'text', value: ${JSON.stringify(workflowToken)} }] },
     ])
     process.stdout.write(JSON.stringify({ data: { workflow_id: 'wkfExample' } }))

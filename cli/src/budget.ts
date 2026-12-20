@@ -13,7 +13,12 @@ import {
   loadActiveBudget,
   required,
   saveActiveBudget,
+  topUpLocalBudget,
 } from './core'
+
+function emitLocalBudget({ searchCharges: _charges, searchReservations: _holds, ...summary }: ActiveBudgetState) {
+  emit(summary)
+}
 
 function parsePositivePoints(raw: unknown, flag: string): number {
   const n = Number(required(raw, flag))
@@ -96,7 +101,7 @@ export const BUDGET_COMMANDS: CommandDef[] = [
       const { budgetId, local } = resolveBudgetState(opts)
       if (local || budgetId.startsWith('local_')) {
         if (!local) fail(EXIT.BUDGET, 'Local budget not found or expired. Run `budget-start --points <N>`.')
-        emit(local)
+        emitLocalBudget(local)
         return
       }
       const data = await apiRequest<ActiveBudgetState>({
@@ -104,7 +109,7 @@ export const BUDGET_COMMANDS: CommandDef[] = [
         path: `/budgets/${encodeURIComponent(budgetId)}`,
       })
       if (data.status === 'CLOSED') {
-        clearActiveBudget()
+        clearActiveBudget(budgetId)
       } else {
         saveActiveBudget({ ...data, mode: 'server' })
       }
@@ -125,17 +130,7 @@ export const BUDGET_COMMANDS: CommandDef[] = [
       if (local || budgetId.startsWith('local_')) {
         if (!local) fail(EXIT.BUDGET, 'Local budget not found or expired. Run `budget-start --points <N>`.')
         if (local.status === 'CLOSED') fail(EXIT.BUDGET, 'This budget is closed. Run `budget-start --points <N>`.')
-        const maxPoints = Math.round((local.maxPoints + addPoints) * 1000) / 1000
-        const remainingPoints = Math.max(0, Math.round((maxPoints - local.spentPoints) * 1000) / 1000)
-        const updated: ActiveBudgetState = {
-          ...local,
-          status: remainingPoints > 0 ? 'ACTIVE' : 'EXHAUSTED',
-          maxPoints,
-          remainingPoints,
-          updatedAt: new Date().toISOString(),
-        }
-        saveActiveBudget(updated)
-        emit(updated)
+        emitLocalBudget(topUpLocalBudget(budgetId, addPoints))
         return
       }
       const data = await apiRequest<ActiveBudgetState>({
@@ -158,7 +153,7 @@ export const BUDGET_COMMANDS: CommandDef[] = [
       const { budgetId, local } = resolveBudgetState(opts)
       if (local || budgetId.startsWith('local_')) {
         if (!local) {
-          clearActiveBudget()
+          clearActiveBudget(budgetId)
           fail(EXIT.BUDGET, 'Local budget not found.')
         }
         const closed: ActiveBudgetState = {
@@ -166,8 +161,8 @@ export const BUDGET_COMMANDS: CommandDef[] = [
           status: 'CLOSED',
           updatedAt: new Date().toISOString(),
         }
-        clearActiveBudget()
-        emit(closed)
+        clearActiveBudget(budgetId)
+        emitLocalBudget(closed)
         return
       }
       const data = await apiRequest<ActiveBudgetState>({
@@ -175,7 +170,7 @@ export const BUDGET_COMMANDS: CommandDef[] = [
         path: `/budgets/${encodeURIComponent(budgetId)}/close`,
         body: {},
       })
-      clearActiveBudget()
+      clearActiveBudget(budgetId)
       emit({ ...data, mode: 'server' })
     },
   },

@@ -14,13 +14,13 @@ User requirement → API helper `search-v2 --mode` → free POST `/external/v2/i
 → persisted results → GET `/external/v2/intelligent-search/{taskId}`
 → completed task → POST `/{taskId}/next` with a fresh key → inherited parameters.
 
-| Mode | Internal pipeline | Behavior |
-|------|-------------------|----------|
-| fast (default) | mode 8 + historical | Target 40/batch; stored-data recall, hard-condition checks and text relevance; refresh after delivery |
-| standard | mode 8 regular | Target 30/batch; stable unified search, profile relevance, realtime hydration/pruning |
-| beta | mode 7 | Target 30/batch; AI relevance screening, crawler refresh and filtering with updated creator data; optional visual screening |
-| tag | mode 5 | Search by explicit `--tags`. Target 40/batch for historical data and 30/batch for realtime data |
-| keyword | mode 6 | Search by explicit `--keywords`. Target 40/batch for historical data and 30/batch for realtime data |
+| Mode | Behavior |
+|------|----------|
+| fast (default) | Target 40/batch; stored-data recall, hard-condition checks and text relevance; refresh after delivery |
+| standard | Target 30/batch; stable unified search, profile relevance, realtime hydration/pruning |
+| beta | Target 30/batch; AI relevance screening, crawler refresh and filtering with updated creator data; optional visual screening |
+| tag | Search by explicit `--tags`. Target 40/batch for historical data and 30/batch for realtime data |
+| keyword | Search by explicit `--keywords`. Target 40/batch for historical data and 30/batch for realtime data |
 
 Use one batch by default. Fast, standard, tag and keyword accept 1–10 batches.
 Beta accepts 1–20 batches on a compatible deployment. Older APIs can reject
@@ -34,13 +34,15 @@ inputs without AI rewriting.
 Only beta accepts `--visual` and `--product`. `--audience` and `--ideal-influencer`
 require `--product`; consumer demographics never become creator gender/age filters.
 
-The [filter reference](search-filters.md) lists mode and platform restrictions.
-Taxonomy inputs use English code keys. Check `parameters` in preparation and
-`effectiveParameters` in the saved task before claiming a filter was applied. Fast mode runs in a
-user-bound virtual project scope; it must still apply prior task candidates, user
-exclusions, enterprise ratings/publications and fail closed when an exclusion read
-fails. A missing physical Project row for that exact scope is expected and must not
-turn the search into zero recall.
+Check the [filter reference](search-filters.md) for platform rules and
+[valid content keys](search-filters.md#content-filter-keys). Verify `parameters`
+in the preview and `effectiveParameters` on the saved task.
+
+By default, a V2 search uses a virtual project for the current user. To attach
+the task to an owned project, pass `search-v2 --project-id <id>`. Include that
+ID on later queries in the round. Beta `--visual` can assign LIKE and DISLIKE
+ratings to new creators. Enable it in a project only with permission for these
+changes. Search respects exclusions and previously delivered results in both scopes.
 
 ## Search rounds
 
@@ -50,7 +52,7 @@ The first `search-v2` generates a random `searchRoundId`. Reuse it with
 the per-request idempotency key. A completed task's full visible account list
 is excluded from future queries in the round, even when the user only read the
 first page. Read unused rows in that task for free before buying more results.
-The server groups by authenticated user and round. It matches account IDs across
+Use the same authenticated account, project and round across directions. The service matches account IDs across
 queries even when words change. Accounts on different platforms remain distinct.
 
 Example for a brief allowing three batches across two directions. The first
@@ -70,7 +72,9 @@ node "{baseDir}/scripts/api.cjs" search-v2 --platform YOUTUBE --mode keyword --k
   IDs, delivered counts and individual settlements. `taskId` is the latest task.
   `fill.shortfall` and `fill.stopReason` distinguish target reached, no progress,
   batch limit, session budget, pending work, deadline and failure. Each task's
-  stored export still covers that individual task.
+  stored export still covers that individual task. If the next batch exceeds the
+  budget, the helper returns the collected rows and `fill.stopReason=budget`.
+  Deliver those rows and resume only within an approved budget.
 - To recover a partial fill, replay its original command with the original root
   key. A replay reconstructs the delivery from the same tasks, so replace the
   partial output. `--no-wait` submits only the first task. Resume without it to
@@ -101,15 +105,23 @@ whole quoted batch.
 
 ## Result contract
 
-- `searchMode`, `pipelineVersion`, `effectiveParameters`: actual saved execution.
+- `searchMode`, `effectiveParameters`: actual saved execution.
 - `status`: persisted state, including PENDING, PROCESSING, RESULT_READY,
   COMPLETING, COMPLETED, FAILED and pause states. `resultsReady` allows reading.
 - `total`, `nextOffset`: current task's delivered rows / next stored page.
-- `counts`: recalled, hardFilterPassed, relevanceJudged, relevanceRejected,
-  unverified, delivered. Unavailable counts are null. Failure is not zero recall.
+- `counts.delivered` reports the number delivered when available. A missing count
+  or a failed task does not establish zero matches.
+- A FAILED task with `resultsReady=true` may have paid historical results.
+  Read or export them for free. Target mode counts their unique rows and stops
+  with `fill.stopReason=failed`. Never automatically replace a failed task.
 - `data`: kolId, creator profile, current platform metrics, metricsUpdatedAt
-  (platform row update timestamp), reasons/evidence, screening passed/unverified.
-  Rejected creators are excluded; unknown judgments are retained.
+  (platform row update timestamp), `reason`, `evidence` and `screening` (passed or unverified).
+  Each row may have an empty reason or null evidence. When present, evidence
+  includes `matches` (type and optional field, value and detail), `recommendation`
+  and `retrieval` (available match counts and flags). Missing information is
+  unknown. Never turn a retrieval hit into proof of a post or collaboration.
+  A project task can show prior batches. For `search-next --target`, the helper
+  excludes the original project task’s stored rows when counting new matches.
 - `quote`: taskPoints, reserved price, batchCount and targetResults.
 - `settlement`: actual charged/refunded/net task points and pending flag. Wait for
   pending=false before calling a refund final. Cached metrics can refresh after
@@ -121,9 +133,27 @@ The API helper saves exact request bodies and keys in ~/.easykol/search-tasks/ b
 submitting. With a task ID, keep reading that task. If submission timed out before
 an ID was received, run the same command with its printed `--idempotency-key`;
 `search-v2` can recover from the journal without repeating platform/sentence flags.
-The same key/body reuses the task even after completion; changed parameters return
-409. The key is scoped to the authenticated user and must contain 8–128 characters.
+For an uncertain submission, the helper first looks up the exact saved request
+for free. This also works after the original submission used the last credit.
+A match returns the original task. If a paid search failed to enter the
+queue, recovery can resume that task without another charge. Only a missing
+task (HTTP 404) permits replay of that same body and key under the active
+budget. A different request returns 409 and stops recovery. A missing or
+expired budget (code 3952) requires a new user-approved budget for paid work.
+The key is scoped to the authenticated user and must contain 8–128 characters.
 Never recover by making a new key or switching to V1.
+
+When the API lacks server budgets, the local fallback holds the quoted credits
+before submission. Other searches using the same profile cannot use those credits,
+even if the connection drops. Check `budget-status` for reserved, spent and
+remaining credits. A definitive rejection releases the hold. An acknowledged
+charge is reconciled to its final net cost on a task read. A replacement budget
+does not inherit an earlier request's charge.
+
+After upgrading, resume with the original key. The helper checks unfinished
+requests for free, including older records without a task ID. If a project or legacy no-round
+continuation lacks the source creator list, it reads the saved source pages
+before counting new creators toward the target.
 
 A continuation keeps the source mode and filters. It inherits the batch count
 unless the user requests and authorizes another count with `--batches`. Wait for

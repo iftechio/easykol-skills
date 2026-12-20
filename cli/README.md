@@ -55,7 +55,7 @@ easykol search-v2 \
 
 第一次 `search-v2` 自动返回 `searchRoundId`。同一需求换关键词、标签或模式时，给后续的 `search-v2` 传入 `--round-id` 和这个值。新需求单独开始。原条件续搜用 `search-next`，自动沿用原轮次。同一轮按顺序执行，等上一任务完成再提交下一次。
 
-`--target` 指这次还需要的新增账号数。`--max-batches` 是本次获准使用的总批次，包含首批，省略时仅使用初始批次。脚本优先读取免费分页，人数不足时在上限内逐批续搜，不放宽筛选条件。返回的 `fill.tasks` 列出各批任务和结算，`fill.shortfall` 是缺口。中断后用原请求键恢复。
+`--target` 指这次还需要的新增账号数。`--max-batches` 是本次获准使用的总批次，包含首批，省略时仅使用初始批次。脚本优先读取免费分页，人数不足时在上限内逐批续搜，不放宽筛选条件。返回的 `fill.tasks` 列出各批任务和结算，`fill.shortfall` 是缺口。中断后用原请求键恢复。若任务失败但 `resultsReady=true`，可免费读取、导出已保存的结果。目标模式会计入这些结果并标记 `fill.stopReason=failed`，不会自动补发付费请求。
 
 ## 配额说明
 
@@ -82,6 +82,8 @@ easykol search-v2 \
 | `search-v2` / `search-next` | 服务端报价 | 执行或续批 V2 搜索 |
 | `task` | 免费 | 查询任务或读取已保存结果 |
 | `search-export` | 免费 | 从已保存的搜索结果下载 Excel |
+| `favorites-projects` / `favorites-project` | 免费 | 列表或详情默认查本人项目，团队管理员可用 `--scope workspace` 看共享摘要 |
+| `favorites-project-status` | 免费 | 查看本人项目的收藏数和最近 10 条搜索任务状态 |
 | `parse`（V1） | 免费 | 预览同步搜索的标签和关键词 |
 | `more-words` | 免费 | 扩展更多关键词（排除已展示的） |
 | `search`（V1） | 返回数量 | 执行旧版同步搜索，N 个结果扣 N 原始配额 |
@@ -180,6 +182,10 @@ easykol search-v2 --mode standard --platform TIKTOK --sentence "US beauty creato
 easykol search-v2 --mode standard --platform YOUTUBE --sentence "Running reviewers"
 easykol search-v2 --mode beta --platform INSTAGRAM --sentence "Sports creators" --product "Running headphones"
 easykol parse-v2 --mode fast --platform TIKTOK --sentence "US gaming creators"
+easykol favorites-projects --scope workspace
+easykol favorites-project-status --project-id PROJECT_ID
+easykol parse-v2 --platform YOUTUBE --mode keyword --keywords cycling --avg-min 1000 --use-median-play-count
+easykol search-v2 --platform YOUTUBE --mode keyword --keywords cycling --project-id PROJECT_ID --main-category sportsFitness --sub-category cycling
 easykol task --task-id TASK_ID --offset 0 --limit 100
 easykol search-next --task-id COMPLETED_TASK_ID
 easykol search-v2 --mode keyword --platform YOUTUBE --keywords 'road cycling,bike fit' --search-data-mode realtime
@@ -187,11 +193,18 @@ easykol task --task-id WEB_TASK_ID --project-id PROJECT_ID --attitude NORATE
 easykol search-export --task-id WEB_TASK_ID --project-id PROJECT_ID --attitude LIKE --output ./favorites.xlsx
 ```
 
+`search-v2 --project-id` 将任务挂到本人项目，预览时不用传项目 ID。团队共享摘要只供查阅。Beta 的 `--visual` 可能将项目内新达人标为收藏或 NO，启用前先确认已获授权。
+TikTok 和 YouTube 用 `--avg-min` / `--avg-max` 选播放范围，Instagram 用 `--view-min` / `--view-max`。
+加 `--use-median-play-count` 后按播放量中位数筛选，触发高级筛选双倍计费。Instagram 的平均点赞范围不可与播放量范围混用。
+[筛选取值表](../skills/easykol/references/search-filters.md#content-filter-keys)列出了分类、调性、形式和场景。结果中的 `reason` 和 `evidence` 用于核对匹配依据，缺失时保留为未知。
+
 V2 requires the deployed external V2 backend; default mode is fast. The CLI
 prepares/quotes before paid submission, persists the idempotency key for recovery,
 and bills by quoted batches. Stored-page queries are free. See
 [the V2 reference](../skills/easykol/references/search-modes.md) for recovery and
 settlement rules. Missing V2 never silently submits a paid V1 request.
+
+本地备用预算会在付费前预占报价。连接中断后用原请求键恢复，期间其他搜索无法使用预占额度。通过 `budget-status` 查看已用、预占和剩余额度。旧版项目续搜缺少源名单时会免费重读源页，只把新增达人计入目标。
 
 V2 also exposes creator taxonomy, appearance, recent-activity and stored TikTok
 Shop filters. Each option requires a compatible deployment. Run `easykol schema search-v2` for the current flag list. Explicit

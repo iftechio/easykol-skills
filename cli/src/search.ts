@@ -14,20 +14,30 @@ import { dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { CommandDef, OptionDef } from './commands'
 import {
+  ages, formatCodes, mainCategories, sceneCodes, skinColors, subCategories, taxonomyFilters, tones,
+} from './search-taxonomy'
+import {
   apiCall,
   apiRequest,
   apiXlsx,
+  checkRequestBudget,
   CONFIG_DIR,
   currentApiBase,
   emit,
   EXIT,
   fail,
   failHttp,
+  isBudgetExceeded,
+  isBudgetMissing,
+  loadActiveBudget,
   loadConfig,
   operationResume,
   reconcileSearchTaskBudget,
+  recordLocalCost,
   required,
   reserveSearchTaskBudget,
+  syncBudgetFailure,
+  withBudgetLock,
 } from './core'
 
 const path = '/intelligent-search'
@@ -39,7 +49,11 @@ interface Journal {
   input?: any
   body: any
   quotedQuota: number
-  fill?: { target: number; maxBatches: number }
+  fill?: { target: number; maxBatches: number; sourceKolIds?: string[]; sourceSaved?: boolean }
+  pendingSubmission?: boolean
+  submissionPid?: number
+  requestBudgetId?: string
+  localBudgetId?: string
   searchRoundId?: string
   taskId?: string
   projectId?: string
@@ -69,7 +83,21 @@ function save(entry: Journal) {
 }
 function load(key: string): Journal | undefined {
   const target = file(searchRequestIdentity(key))
-  return existsSync(target) ? JSON.parse(readFileSync(target, 'utf8')) : undefined
+  if (!existsSync(target)) return undefined
+  const entry = JSON.parse(readFileSync(target, 'utf8')) as Journal
+  // Older releases wrote the body before dispatch and had no pending flag.
+  // Even an exhausted budget must be able to recover those requests for free.
+  if (entry.pendingSubmission === undefined && !entry.taskId && entry.body?.idempotencyKey === key)
+    entry.pendingSubmission = true
+  if (entry.pendingSubmission && entry.submissionPid && entry.submissionPid !== process.pid) {
+    try {
+      process.kill(entry.submissionPid, 0)
+      fail(EXIT.NETWORK, 'This search is being submitted. Wait for it to finish and resume the same key.')
+    } catch (error: any) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  return entry
 }
 function key(opts: any) {
   const value = opts.idempotencyKey ?? randomUUID()
@@ -142,8 +170,6 @@ export function searchInput(opts: any) {
     fail(EXIT.PARAMS, '--match-precision-mode must be strict|balanced|fuzzy')
   if (opts.locale && !['zh', 'en'].includes(opts.locale))
     fail(EXIT.PARAMS, '--locale must be zh|en')
-  if (opts.tone !== undefined && opts.tones !== undefined)
-    fail(EXIT.PARAMS, 'Use --tone or --tones')
   const batchCount = number(opts.batches, '--batches', 1)!
   const maxBatches = searchMode === 'beta' ? 20 : 10
   if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > maxBatches)
@@ -186,15 +212,8 @@ export function searchInput(opts: any) {
       hasVideoCart: opts.hasVideoCart ? true : undefined,
       isAmzPartner: opts.isAmzPartner,
       gender: opts.gender,
-      skinColor: list(opts.skinColors),
-      ageRange: opts.ageRange,
-      mainCategory: opts.mainCategory,
-      subCategory: opts.subCategory,
-      tone: list(opts.tones) ?? opts.tone,
-      toneExclude: list(opts.toneExclude),
+      ...taxonomyFilters(opts),
       faceOnCamera: opts.faceOnCamera ? true : undefined,
-      formatTags: list(opts.formatTags),
-      sceneTags: list(opts.sceneTags),
       lastPublishedDays,
       useVisualScreening: opts.visual ? true : undefined,
       productRequirements: opts.product
@@ -250,7 +269,7 @@ const inputOptions: OptionDef[] = [
   },
   { flags: '--view-min <n>', description: 'minimum video views (Instagram only)' },
   { flags: '--view-max <n>', description: 'maximum video views (Instagram only)' },
-  { flags: '--use-median-play-count', description: 'use median views for the view range' },
+  { flags: '--use-median-play-count', description: 'median views (2x): TikTok/YouTube --avg-min/--avg-max, Instagram --view-min/--view-max' },
   { flags: '--only-video-creators', description: 'require Instagram video creators' },
   { flags: '--tags <list>', description: 'explicit canonical tags' },
   { flags: '--keywords <list>', description: 'explicit keywords' },
@@ -259,33 +278,35 @@ const inputOptions: OptionDef[] = [
   { flags: '--focus-keyword <text>', description: 'focus keyword' },
   { flags: '--match-precision-mode <mode>', description: 'strict | balanced | fuzzy matching' },
   { flags: '--bio-only', description: 'match keywords in the creator bio only' },
-  { flags: '--has-contact', description: 'require a contact record' },
-  { flags: '--has-direct-contact', description: 'require a direct contact, such as email or phone' },
+  { flags: '--has-contact', description: 'require a contact record (2x)' },
+  { flags: '--has-direct-contact', description: 'require a direct contact, such as email or phone (2x)' },
   {
     flags: '--has-tk-shop',
     description: 'require stored TikTok Shop presence (TIKTOK only)',
   },
-  { flags: '--has-video-cart', description: 'require stored TikTok post-level product anchor evidence' },
+  { flags: '--has-video-cart', description: 'require stored TikTok post-level product anchor evidence (2x)' },
   { flags: '--is-amz-partner', description: 'require Amazon affiliate evidence (Instagram only)' },
-  { flags: '--gender <g>', description: 'creator gender male | female' },
+  { flags: '--gender <g>', description: 'creator gender male | female (2x)' },
   {
     flags: '--skin-colors <list>',
-    description: 'creator skin-color code keys, comma separated',
+    description:
+      `explicit creator ethnicity / skin-color codes, comma separated (2x): ${skinColors.join(' | ')}`,
   },
-  { flags: '--age-range <range>', description: 'creator age code key or numeric range' },
-  { flags: '--main-category <key>', description: 'content main-category code key' },
-  { flags: '--sub-category <key>', description: 'content sub-category code key' },
-  { flags: '--tone <key>', description: 'content-tone code key' },
-  { flags: '--tones <list>', description: 'include any of these content-tone code keys' },
-  { flags: '--tone-exclude <list>', description: 'exclude these content-tone code keys' },
-  { flags: '--face-on-camera', description: 'require a creator who appears on camera' },
-  { flags: '--format-tags <list>', description: 'video-format code keys, comma separated' },
-  { flags: '--scene-tags <list>', description: 'scene code keys, comma separated' },
+  { flags: '--ethnicities <list>', description: `alias for --skin-colors: ${skinColors.join(' | ')}` },
+  { flags: '--age-range <range>', description: `creator age (2x): ${ages.join(' | ')}` },
+  { flags: '--main-category <key>', description: `one main category: ${mainCategories.join(' | ')}` },
+  { flags: '--sub-category <key>', description: `choose one within the selected main category: ${subCategories.join(' | ')}` },
+  { flags: '--tone <key>', description: `one tone: ${tones.join(' | ')}` },
+  { flags: '--tones <list>', description: `include any, comma separated (empty string clears suggestions): ${tones.join(' | ')}` },
+  { flags: '--tone-exclude <list>', description: `exclude tones, comma separated: ${tones.join(' | ')}` },
+  { flags: '--face-on-camera', description: 'require a creator who appears on camera (2x)' },
+  { flags: '--format-tags <list>', description: `comma-separated formats or exact website labels (empty string clears suggestions): ${formatCodes.join(' | ')}` },
+  { flags: '--scene-tags <list>', description: `comma-separated scenes or exact website labels (empty string clears suggestions): ${sceneCodes.join(' | ')}` },
   {
     flags: '--last-published-days <n>',
     description: 'require a post in the last 1–3650 days',
   },
-  { flags: '--visual', description: 'enable visual screening (beta only)' },
+  { flags: '--visual', description: 'enable visual screening (beta only). In a bound project this can mark new creators LIKE or DISLIKE' },
   { flags: '--product <text>', description: 'product description (beta only)' },
   {
     flags: '--audience <text>',
@@ -329,7 +350,7 @@ function fillPlan(opts: any, initial: number): Journal['fill'] {
 }
 const projectOption = {
   flags: '--project-id <id>',
-  description: 'own project ID required for tasks created in the web app',
+  description: 'bind a new search to your own project, or specify the original project for website tasks',
 }
 const resultOptions: OptionDef[] = [
   projectOption,
@@ -341,11 +362,22 @@ const resultOptions: OptionDef[] = [
   { flags: '--is-amz-partner', description: 'only Amazon affiliates' },
 ]
 
+function checkProjectId(id: string | undefined) {
+  if (id !== undefined && (!id.trim() || id !== id.trim() || id.length > 128))
+    fail(EXIT.PARAMS, '--project-id must be 1–128 characters without surrounding whitespace')
+  return id
+}
+
+function confirmProject(task: any, projectId?: string) {
+  if (projectId !== undefined && task?.effectiveParameters?.projectId !== projectId)
+    fail(EXIT.PARAMS, 'The search API did not confirm the requested project scope. Check the original task before continuing.')
+}
+
 function resultFilters(opts: Record<string, any>) {
   if (opts.attitude && !['LIKE', 'SUPERLIKE', 'DISLIKE', 'NORATE'].includes(opts.attitude))
     fail(EXIT.PARAMS, '--attitude must be LIKE|SUPERLIKE|DISLIKE|NORATE')
   return {
-    projectId: opts.projectId,
+    projectId: checkProjectId(opts.projectId),
     attitude: opts.attitude,
     includeSimilarFavorites: opts.includeSimilarFavorites,
     hasEmail: opts.hasEmail,
@@ -354,9 +386,17 @@ function resultFilters(opts: Record<string, any>) {
     isAmzPartner: opts.isAmzPartner,
   }
 }
+function localSearch(entry: Journal) {
+  if (entry.localBudgetId) return { identity: entry.identity, budgetId: entry.localBudgetId }
+}
+
 function reconcile(entry: Journal, task: any) {
-  if (task.settlement && !task.settlement.pending)
-    reconcileSearchTaskBudget(entry.identity, task.settlement.net * 10)
+  const net = task.settlement?.net
+  if (task.settlement?.pending === false && typeof net === 'number' && Number.isSafeInteger(net * 10) && net >= 0) {
+    reconcileSearchTaskBudget(entry.identity, net * 10)
+    const local = localSearch(entry)
+    if (local) recordLocalCost(net, local)
+  }
 }
 export async function readSearchTask(taskId: string, opts: any = {}) {
   const { projectId, ...filters } = resultFilters(opts)
@@ -365,8 +405,9 @@ export async function readSearchTask(taskId: string, opts: any = {}) {
     path: `${path}/${encodeURIComponent(taskId)}`,
     query: { projectId, offset: opts.offset, limit: opts.limit, ...filters },
   })
-  if (projectId !== undefined && task?.effectiveParameters?.projectId !== projectId)
-    fail(EXIT.PARAMS, 'The search API did not confirm the requested project scope.')
+  if (task?.taskId !== taskId)
+    fail(EXIT.NETWORK, 'The API returned a different task. Resume the original request before continuing.')
+  confirmProject(task, projectId)
   const missingFilter = Object.entries(filters).some(
     ([field, value]) => value !== undefined && task?.resultFilters?.[field] !== value,
   )
@@ -375,7 +416,7 @@ export async function readSearchTask(taskId: string, opts: any = {}) {
   return task
 }
 async function prepareSearch(input: Record<string, unknown>) {
-  const parsed = await apiRequest<{ parameters: Record<string, unknown>; quote: unknown }>({
+  const parsed = await apiRequest<{ parameters: Record<string, unknown>; quote: unknown; supportsProjectRounds?: boolean }>({
     version: 2,
     method: 'POST',
     path: `${path}/parse`,
@@ -391,6 +432,7 @@ async function prepareSearch(input: Record<string, unknown>) {
 }
 async function poll(entry: Journal, initial: any, opts: any, deadline: number, requireFinal: boolean) {
   let task = initial
+  confirmProject(task, entry.projectId)
   while (
     opts.wait !== false &&
     (requireFinal || !task.resultsReady) &&
@@ -413,6 +455,7 @@ async function poll(entry: Journal, initial: any, opts: any, deadline: number, r
           : `Polling interrupted; taskId=${task.taskId}, idempotencyKey=${entry.key}${entry.projectId ? `, projectId=${entry.projectId}` : ''}. Read the existing task to resume.`,
       )
     task = r.json?.data ?? r.json
+    confirmProject(task, entry.projectId)
     if (!task || task.taskId !== entry.taskId || typeof task.status !== 'string')
       fail(EXIT.NETWORK, 'Invalid polling response. Never start a replacement search.')
   }
@@ -444,19 +487,93 @@ async function deliver(entry: Journal, initial: any, opts: any) {
       : {}),
   })
 }
+// Recovery reads the existing task without reserving credits. Only a missing
+// task permits replay of the saved body under the usual budget checks.
+async function recoverSubmission(entry: Journal) {
+  const sourceTaskId = entry.path === path ? undefined : decodeURIComponent(entry.path.split('/').at(-2)!)
+  const result = await apiCall({
+    version: 2,
+    method: 'POST',
+    path: `${path}/recover`,
+    body: { request: entry.body, sourceTaskId },
+  })
+  if (!result.ok) {
+    if (result.status === 404 && !isBudgetMissing(result)) return null
+    if (result.status === 409)
+      fail(EXIT.PARAMS, 'The saved request does not match the existing search. No new search was submitted.')
+    failHttp(currentApiBase(), result)
+  }
+  const task = result.json?.data ?? result.json
+  confirmProject(task, entry.projectId)
+  if (typeof task?.taskId !== 'string' || !task.taskId.trim() || typeof task.status !== 'string' ||
+      (task.sourceTaskId ?? undefined) !== sourceTaskId || task.taskId === sourceTaskId ||
+      (task.searchRoundId ?? undefined) !== entry.searchRoundId ||
+      (!entry.projectId && !sourceTaskId && task.effectiveParameters?.projectId != null) ||
+      (entry.input && task.searchMode !== entry.input.searchMode) ||
+      task.quote?.unit !== 'taskPoints' || task.quote.reserved * 10 !== entry.quotedQuota) {
+    fail(EXIT.NETWORK, 'The recovered task did not match the saved search. No new search was submitted.')
+  }
+  const local = localSearch(entry)
+  if (local) recordLocalCost(entry.quotedQuota / 10, local, 'acknowledgement')
+  entry.taskId = task.taskId
+  delete entry.pendingSubmission
+  delete entry.submissionPid
+  save(entry)
+  return task
+}
+
 async function submit(entry: Journal, opts: any, refill = false) {
   number(opts.timeout, '--timeout', 120)
-  if (!reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill)) return null
-  save(entry) // Persist the exact body BEFORE the paid request, including an uncertain response.
-  const r = await apiCall({
-    version: 2,
+  if (entry.pendingSubmission) {
+    const recovered = await recoverSubmission(entry)
+    if (recovered) return recovered
+  }
+  const active = loadActiveBudget()
+  const originalBudgetId = entry.requestBudgetId ?? entry.localBudgetId
+  if (entry.pendingSubmission && originalBudgetId && active?.budgetId !== originalBudgetId) {
+    if (refill) return null
+    fail(EXIT.BUDGET, 'The original budget is no longer active. No paid search was resubmitted.')
+  }
+  entry.requestBudgetId = active?.budgetId
+  entry.localBudgetId = active?.mode === 'local' ? active.budgetId : undefined
+  const request = {
+    version: 2 as const,
     method: 'POST',
     path: entry.path,
     body: entry.body,
+    searchQuotePoints: entry.quotedQuota / 10,
+    requestBudgetId: active?.budgetId,
+    localSearch: localSearch(entry),
+  }
+  // A local refusal must not occupy the rolling session budget.
+  if (!checkRequestBudget(request, refill, active)) return null
+  const uncertainRetry = entry.pendingSubmission
+  const reserved = reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill, {
+    request,
+    save: () => {
+      // Another process may have prepared the same key with a different round.
+      const current = load(entry.key)
+      if (current && (current.taskId || current.pendingSubmission !== uncertainRetry ||
+          !isDeepStrictEqual(current.body, JSON.parse(JSON.stringify(entry.body)))))
+        fail(EXIT.NETWORK, 'The saved search changed. Resume the original key before continuing.')
+      entry.pendingSubmission = true
+      entry.submissionPid = process.pid
+      save(entry)
+    },
   })
+  if (!reserved) return null
+  const r = await apiCall(request)
   if (!r.ok) {
-    if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)
+    const budgetRefusal = r.status === 429 && isBudgetExceeded(r)
+    if (!uncertainRetry && r.status >= 400 && r.status < 500 && r.status !== 408 && (r.status !== 429 || budgetRefusal)) {
       reconcileSearchTaskBudget(entry.identity, 0)
+      if (request.localSearch) recordLocalCost(0, request.localSearch)
+      entry.pendingSubmission = false
+      delete entry.submissionPid
+      save(entry)
+    }
+    if (refill && syncBudgetFailure(r)) return null
+    if (budgetRefusal || isBudgetMissing(r)) failHttp(currentApiBase(), r)
     if (r.networkError || r.status >= 500 || r.status === 408 || r.status === 429)
       fail(
         EXIT.NETWORK,
@@ -464,6 +581,8 @@ async function submit(entry: Journal, opts: any, refill = false) {
           ? 'Continuation outcome uncertain. Never start a replacement search.'
           : `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resumeCommand(entry)}; never start a replacement search.`,
       )
+    if (r.status === 404 && entry.projectId)
+      fail(EXIT.PARAMS, 'Project or search unavailable. Check your project ID, ownership and task before retrying.')
     if (r.status === 404)
       fail(
         EXIT.PARAMS,
@@ -480,8 +599,39 @@ async function submit(entry: Journal, opts: any, refill = false) {
         : `Invalid submission response; outcome uncertain. Recover with ${resumeCommand(entry)}; never create a replacement search.`,
     )
   entry.taskId = task.taskId
+  delete entry.pendingSubmission
+  delete entry.submissionPid
   save(entry)
   return task
+}
+
+async function* storedRows(task: any, projectId?: string) {
+  let page = task
+  let offset = 0
+  for (;;) {
+    if (page.taskId !== task.taskId || !page.resultsReady || !Array.isArray(page.data) ||
+        (task.searchRoundId && page.searchRoundId !== task.searchRoundId))
+      fail(EXIT.NETWORK, 'The completed result page did not match this task and round. Resume the original request.')
+    for (const row of page.data) {
+      if (typeof row?.kolId !== 'string' || !row.kolId.trim())
+        fail(EXIT.NETWORK, 'A creator has no stable ID. No further batch was requested.')
+      yield row
+    }
+    if (page.nextOffset == null) return
+    if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset ||
+        page.nextOffset !== offset + page.data.length)
+      fail(EXIT.NETWORK, 'Invalid stored page offset. No further batch was requested.')
+    offset = page.nextOffset
+    page = await readSearchTask(task.taskId, { projectId, offset, limit: 100 })
+  }
+}
+
+async function sourceCreatorIds(source: any, taskId: string, projectId?: string) {
+  if (source.taskId !== taskId || source.status !== 'COMPLETED')
+    fail(EXIT.NETWORK, 'Cannot verify the completed source page. Resume the same continuation.')
+  const ids = new Set<string>()
+  for await (const row of storedRows(source, projectId)) ids.add(row.kolId)
+  return [...ids]
 }
 
 // A saved parent and a deterministic child key make an interrupted fill resumable.
@@ -490,7 +640,7 @@ async function submit(entry: Journal, opts: any, refill = false) {
 async function fillSearch(root: Journal, first: any, opts: any, deadline: number, resume: string) {
   const { target, maxBatches } = root.fill!
   const data: any[] = []
-  const seen = new Set<string>()
+  const seen = new Set(root.fill!.sourceKolIds)
   const tasks: Array<{
     taskId: string
     batches: number
@@ -511,32 +661,21 @@ async function fillSearch(root: Journal, first: any, opts: any, deadline: number
     batches += count
     const summary = { taskId: task.taskId, batches: count, received: 0, quote: task.quote, settlement: task.settlement }
     tasks.push(summary)
-    if (task.status !== 'COMPLETED') {
-      stopReason = task.status === 'FAILED' ? 'failed' : 'pending'
+    // Older progressive searches can settle already delivered rows on failure.
+    // Read those saved pages, but never create a replacement or continue a failed task.
+    const failed = task.status === 'FAILED'
+    if (task.status !== 'COMPLETED' && !(failed && task.resultsReady === true)) {
+      stopReason = failed ? 'failed' : 'pending'
       break
     }
-    let page = task
-    let offset = 0
-    for (;;) {
-      if (page.taskId !== task.taskId || !page.resultsReady || !Array.isArray(page.data) ||
-          (root.searchRoundId && page.searchRoundId !== root.searchRoundId))
-        fail(EXIT.NETWORK, 'The completed result page did not match this task and round. Resume the original request.')
-      for (const row of page.data) {
-        if (typeof row?.kolId !== 'string' || !row.kolId.trim())
-          fail(EXIT.NETWORK, 'A creator has no stable ID. No further batch was requested.')
-        if (seen.has(row.kolId)) { duplicateRows++; continue }
-        seen.add(row.kolId)
-        data.push(row)
-        summary.received++
-        if (data.length === target) break
-      }
-      if (data.length === target || page.nextOffset == null) break
-      if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset ||
-          page.nextOffset !== offset + page.data.length)
-        fail(EXIT.NETWORK, 'Invalid stored page offset. No further batch was requested.')
-      offset = page.nextOffset
-      page = await readSearchTask(task.taskId, { projectId: root.projectId, offset, limit: 100 })
+    for await (const row of storedRows(task, root.projectId)) {
+      if (seen.has(row.kolId)) { duplicateRows++; continue }
+      seen.add(row.kolId)
+      data.push(row)
+      summary.received++
+      if (data.length === target) break
     }
+    if (failed) { stopReason = 'failed'; break }
     if (data.length === target) break
     if (!summary.received) { stopReason = 'no_new_results'; break }
     if (batches >= maxBatches) { stopReason = 'batch_limit'; break }
@@ -594,16 +733,18 @@ export const SEARCH_COMMANDS: CommandDef[] = [
     name: 'search-v2',
     summary: 'Create a fast, standard, beta, tag or keyword task (default fast)',
     billing: 'server quote per batch; zero delivered results refunded after settlement',
-    options: [...inputOptions, ...fillOptions, ...paidOptions],
+    options: [...inputOptions, projectOption, ...fillOptions, ...paidOptions],
     async run(opts) {
       const idempotencyKey = key(opts)
       let entry = load(idempotencyKey)
+      const projectId = checkProjectId(opts.projectId)
       const suppliedSearchInput = Object.keys(opts).some(
-        (option) => !['idempotencyKey', 'confirmSpend', 'wait', 'timeout', 'target', 'maxBatches', 'roundId'].includes(option),
+        (option) => !['idempotencyKey', 'confirmSpend', 'wait', 'timeout', 'target', 'maxBatches', 'roundId', 'projectId'].includes(option),
       )
       if (
         entry &&
-        ((roundId(opts) !== undefined && roundId(opts) !== entry.searchRoundId) ||
+        ((projectId !== undefined && projectId !== entry.projectId) ||
+          (roundId(opts) !== undefined && roundId(opts) !== entry.searchRoundId) ||
           (suppliedSearchInput && !isDeepStrictEqual(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input)) ||
           (opts.target !== undefined && Number(opts.target) !== entry.fill?.target) ||
           (opts.maxBatches !== undefined && Number(opts.maxBatches) !== entry.fill?.maxBatches))
@@ -613,19 +754,24 @@ export const SEARCH_COMMANDS: CommandDef[] = [
         const input = searchInput({ ...opts, roundId: roundId(opts) ?? randomUUID() })
         const fill = fillPlan(opts, input.batchCount)
         const parsed = await prepareSearch(input)
+        // Older deployments accept projectId but cannot settle rounds in real projects.
+        if (projectId && parsed.supportsProjectRounds !== true)
+          fail(EXIT.PARAMS, 'The API does not confirm project-bound search rounds. No paid search was submitted.')
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
+          projectId,
           searchRoundId: input.searchRoundId,
           fill,
-          body: { ...parsed.parameters, idempotencyKey },
+          // Only the creation endpoint accepts projectId. Never inherit one from a parser.
+          body: { ...parsed.parameters, idempotencyKey, projectId },
           quotedQuota: quotedQuota(parsed.quote),
         }
       }
       if (entry.path !== path) fail(EXIT.PARAMS, 'This idempotency key belongs to a continuation')
-      if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId), opts)
+      if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId, { projectId: entry.projectId }), opts)
       await deliver(entry, await submit(entry, opts), opts)
     },
   },
@@ -657,7 +803,7 @@ export const SEARCH_COMMANDS: CommandDef[] = [
   },
   {
     name: 'search-export',
-    summary: 'Download a completed search task as filtered Excel',
+    summary: 'Download available saved search results as filtered Excel',
     billing: 'free',
     options: [
       { flags: '--task-id <id>', description: 'search task ID (required)' },
@@ -721,6 +867,27 @@ export const SEARCH_COMMANDS: CommandDef[] = [
           (opts.maxBatches !== undefined && Number(opts.maxBatches) !== entry.fill?.maxBatches))
       )
         fail(EXIT.PARAMS, 'This idempotency key belongs to a different continuation')
+      if (entry?.fill && (!entry.fill.sourceKolIds ||
+          (!entry.searchRoundId && !entry.fill.sourceSaved && !entry.fill.sourceKolIds.length))) {
+        // Older no-round requests used an empty array without reading the source.
+        // Preserve the original request body and the most recent submission state.
+        const original = entry
+        const source = await readSearchTask(taskId, { projectId: original.projectId })
+        const projectId = checkProjectId(original.projectId ?? source.effectiveParameters?.projectId)
+        const sourceKolIds = projectId || !source.searchRoundId
+          ? await sourceCreatorIds(source, taskId, projectId) : []
+        entry = withBudgetLock(() => {
+          const current = load(idempotencyKey)
+          if (!current?.fill || current.path !== original.path || !isDeepStrictEqual(current.body, original.body))
+            fail(EXIT.NETWORK, 'The saved continuation changed. Resume the original request.')
+          if (current.fill.sourceSaved && current.fill.sourceKolIds) return current
+          current.projectId = projectId
+          current.fill.sourceKolIds = sourceKolIds
+          current.fill.sourceSaved = true
+          save(current)
+          return current
+        })
+      }
       if (!entry) {
         const source = await readSearchTask(taskId, { projectId: opts.projectId })
         if (source.status !== 'COMPLETED')
@@ -733,14 +900,23 @@ export const SEARCH_COMMANDS: CommandDef[] = [
           : (sourceQuota / Number(source.quote.batchCount)) * batchCount
         if (!Number.isSafeInteger(nextQuota) || nextQuota <= 0)
           fail(EXIT.NETWORK, 'The source task did not return a valid per-batch quote')
+        const projectId = checkProjectId(opts.projectId ?? source.effectiveParameters?.projectId)
+        const fill = fillPlan(opts, batchCount ?? source.quote.batchCount)
+        if (fill) {
+          // Website and legacy no-round pages can overlap their source. Freeze IDs
+          // before paying, so recovery counts the same new creators as the first run.
+          fill.sourceKolIds = projectId || !source.searchRoundId
+            ? await sourceCreatorIds(source, taskId, projectId) : []
+          fill.sourceSaved = true
+        }
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path: target,
-          projectId: opts.projectId,
+          projectId,
           searchRoundId: source.searchRoundId,
-          fill: fillPlan(opts, batchCount ?? source.quote.batchCount),
-          body: { idempotencyKey, projectId: opts.projectId, batchCount },
+          fill,
+          body: { idempotencyKey, projectId, batchCount },
           quotedQuota: nextQuota,
         }
       }

@@ -91,8 +91,11 @@ the original task or batch. Avoid automatically submitting another paid task.
    already supplied the final lists or explicitly delegated selection. See the
    [search workflow](references/search-workflow.md). Quote the selected search
    before submission and keep the task ID. Read saved pages with `task` and use `search-next`
-   only to create a new batch when needed. Keep the project ID for owned
-   website tasks.
+   only to create a new batch when needed. Check [filter keys](references/search-filters.md#content-filter-keys)
+   before setting categories, tone, formats or scenes. When requested, attach
+   `search-v2` to an owned project with `--project-id`. Beta `--visual` can rate new creators
+   LIKE or DISLIKE in the project. Use it only with permission for those changes. Keep the ID for task
+   reads, including website searches. See [project status and team summaries](references/creator-workflows.md#project-favorites-and-excel).
 2. **Assess from the search results first.** Beta, Standard and Fast already
    use AI to judge relevance. Beta and Standard refresh creator data during
    search. Fast can return stored data first while refreshing in the background.

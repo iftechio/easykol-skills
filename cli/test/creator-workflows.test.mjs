@@ -17,6 +17,10 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
     for await (const chunk of req) data += chunk
     requests.push([req.method, req.url, data ? JSON.parse(data) : null])
     res.setHeader('content-type', 'application/json')
+    if (req.url.includes('scope=workspace') && !req.url.includes('legacy'))
+      return res.end(JSON.stringify({ data: { scope: 'workspace', items: [] } }))
+    if (req.url.endsWith('/status'))
+      return res.end(JSON.stringify({ data: { project: { id: 'project-1' }, favoriteCount: 2, recentSearches: [{ id: 'task-1', status: 'PROCESSING' }] } }))
     if (req.url === '/external/v1/quota')
       return res.end(JSON.stringify({ data: { capabilities: { similarVideoCart: advertisesCart } } }))
     if (req.url === '/external/v1/similar/task-1')
@@ -39,6 +43,18 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
   await assert.rejects(run('favorites-delete', '--project-id', 'project-1'), { code: 6 })
   await assert.rejects(run('search-v2', '--platform', 'INSTAGRAM', '--sentence', 'fixture', '--has-video-cart'), { code: 6 })
   await assert.rejects(run('creators-by-email', '--email', 'fixture@example.com', '--limit', '61'), { code: 6 })
+  await assert.rejects(run('favorites-projects', '--scope', 'public'), { code: 6 })
+  await assert.rejects(run('favorites-project', '--scope', 'team', '--project-id', 'p'), { code: 6 })
+  await assert.rejects(run('favorites-project-status'), { code: 6 })
+  await run('favorites-projects')
+  await run('favorites-projects', '--scope', 'workspace', '--cursor', 'c1', '--limit', '8')
+  await run('favorites-project', '--project-id', 'a/b', '--scope', 'workspace')
+  await run('favorites-project', '--project-id', 'project-1', '--scope', 'own')
+  await assert.rejects(run('favorites-projects', '--cursor', 'legacy', '--scope', 'workspace'), { code: 6 })
+  await assert.rejects(run('favorites-project', '--project-id', 'legacy', '--scope', 'workspace'), { code: 6 })
+  const status = JSON.parse((await run('favorites-project-status', '--project-id', 'project-1')).stdout).data
+  assert.equal(status.favoriteCount, 2)
+  assert.deepEqual(status.recentSearches, [{ id: 'task-1', status: 'PROCESSING' }])
   await run('favorites-add', '--project-id', 'project-1', '--kol-ids', 'c1,c1,c2')
   await run('favorites-share', '--project-id', 'project-1', '--scope', 'workspace')
   await run('favorites-export', '--project-id', 'project-1', '--days', '7', '--lang', 'zh')
@@ -50,6 +66,13 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
   advertisesCart = true
   await run('similar', '--url', url, '--has-video-cart')
   assert.deepEqual(requests, [
+    ['GET', '/external/v1/favorites', null],
+    ['GET', '/external/v1/favorites?limit=8&cursor=c1&scope=workspace', null],
+    ['GET', '/external/v1/favorites/a%2Fb?scope=workspace', null],
+    ['GET', '/external/v1/favorites/project-1?scope=own', null],
+    ['GET', '/external/v1/favorites?cursor=legacy&scope=workspace', null],
+    ['GET', '/external/v1/favorites/legacy?scope=workspace', null],
+    ['GET', '/external/v1/favorites/project-1/status', null],
     ['POST', '/external/v1/favorites/project-1/creators', { action: 'add', kolIds: ['c1', 'c2'] }],
     ['PUT', '/external/v1/favorites/project-1/share', { scope: 'workspace' }],
     ['POST', '/external/v1/favorites/project-1/exports', { recentDays: 7, lang: 'zh' }],

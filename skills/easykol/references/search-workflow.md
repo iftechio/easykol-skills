@@ -30,8 +30,16 @@ of an action in a specific work. Use `--search-data-mode historical|realtime`
 for tag or keyword mode, with historical as the default. Beta accepts 1–20 batches
 on compatible deployments. If the backend still supports only a single beta
 batch or rejects a requested mode, report the response and preserve the chosen
-mode and budget. Supply the original project ID and task ID to read or continue
-an owned website search on a compatible deployment.
+mode and budget.
+
+To run a search in a project the user owns, resolve its ID with `favorites-projects`.
+Pass `--project-id <id>` to `search-v2` and keep the same project for each direction
+in the round. Leave the ID out of `parse-v2`. Check `effectiveParameters.projectId`
+on the task. A workspace summary alone grants no permission to attach a search.
+Beta `--visual` can assign LIKE or DISLIKE to new creators in that project. Use it
+only when the user has authorized those ratings. Read
+[project status](creator-workflows.md#project-favorites-and-excel) for recent task IDs.
+
 For existing search tasks preserve their mode and filters; read
 `{baseDir}/references/pro-pagination.md` before continuation.
 
@@ -90,7 +98,7 @@ See [round recovery and spending](search-modes.md#search-rounds).
    in the same round without asking again when a batch inherits the same
    approved lists. For a new or changed Fast or Standard list, use the same
    selection rule within that round.
-4. Keep the returned `searchRoundId`, `taskId` and `idempotencyKey`. `search-v2` waits for readable
+4. Keep the returned `searchRoundId`, `taskId`, `idempotencyKey` and any bound project ID. `search-v2` waits for readable
    results by default; `--no-wait` returns immediately. A timeout is not a failed
    search. Resume `task --task-id <id>` for free; if submission outcome is uncertain,
    recover `search-v2 --idempotency-key <original-key>` from the saved local journal.
@@ -134,7 +142,7 @@ as zero recall or treat unknown judgments as rejection.
   `search-next --task-id <latest-id>` using a new idempotency key. It inherits mode,
   platform and filters. Continue serially from each returned child task; do not
   branch from an older parent or launch parallel continuations.
-- For an owned website search, include `--project-id <id>` and the exact task ID.
+- For a project-bound or owned website search, include `--project-id <id>` and the exact task ID.
   Use `task` filters for the requested category or attributes, and preserve them for
   `search-export`. `search-next --batches` changes continuation size within the
   authorized limit. The source filters and mode are inherited.
@@ -142,7 +150,7 @@ as zero recall or treat unknown judgments as rejection.
   the mode and filters the user chose.
 
 For Excel, use `search-export --task-id <id> --output <path>`. Add
-`--project-id <id>` for owned website tasks and apply the requested result filters.
+`--project-id <id>` for tasks in an owned project and apply the requested result filters.
 Creator emails are omitted by default. Use `--include-emails` when requested.
 See [search results and export filters](search-filters.md#result-and-export-filters).
 
@@ -162,8 +170,9 @@ and Keyword uses `fromMode=keyword`. Use `status=pending` for these modes
 without visual screening and `status=favorite` for visual-screened Beta.
 Here `status` selects the results tab, so a completed task can use `pending`.
 
-Use a native link or project ID returned by the service or confirmed in the
-signed-in account's search history. In API V2 rounds on deployments using virtual
+For a bound project, use `effectiveParameters.projectId` directly. For other searches,
+use a native link or project ID returned by the service or confirmed in the signed-in
+account's search history. In API V2 rounds on deployments using virtual
 round projects, searches in the same round share a project. Reuse a verified
 project from that round when the task belongs to the same owner and the task
 read confirms the round and platform. When the deployment contract and the

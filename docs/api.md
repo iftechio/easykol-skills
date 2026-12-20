@@ -55,11 +55,19 @@ Use `POST /external/v2/intelligent-search/parse` to prepare a request and receiv
 its quote for free. Submit the prepared `parameters` plus an `idempotencyKey`
 to `POST /external/v2/intelligent-search`. Save the returned task ID and key.
 
+- To attach the task to an owned project, add `projectId` (1–128 characters)
+  to the creation request only. Omit it from the free parse request. Check
+  `supportsProjectRounds=true` on the preview before sending a bound round. The CLI
+  equivalent is `search-v2 --project-id <id>`. Check `effectiveParameters.projectId`
+  and keep the ID on task reads, continuations and exports. Use a new idempotency
+  key when switching projects. Beta visual screening can mark new
+  creators LIKE or DISLIKE in the project. Confirm permission for these ratings
+  before setting `useVisualScreening`.
 - Pass the same optional `searchRoundId` to preparation and submission across queries
   for one brief. Use a unique 8–128 character ID beginning with a letter or digit.
   Letters, numbers, dots, underscores and hyphens are allowed. Each new query needs
   its own idempotency key. The API excludes visible results of earlier completed
-  tasks for the same user and round, including when filters or modes change.
+  tasks for the same user, project and round, including when filters or modes change.
   `/next` inherits the round. Wait for completion before another submission.
   If another task is still running, the API responds with 409 and its ID.
   Requests without a round retain the original per-search scope.
@@ -75,16 +83,40 @@ to `POST /external/v2/intelligent-search`. Save the returned task ID and key.
 - Use `avgMin` / `avgMax` for TikTok/YouTube average views or Instagram average
   likes. For Instagram, `viewMin` / `viewMax` are the separate views range.
   Choose one Instagram range per request. `useMedianPlayCount` selects median
-  views for the views range. The helper's
-  [search filters](../skills/easykol/references/search-filters.md) list other
-  criteria, including language, activity (`lastPublishedDays` from 1 to 3650),
-  direct contacts and content filters.
+  views for TikTok and YouTube `avgMin` / `avgMax` or Instagram `viewMin` /
+  `viewMax`. It uses the 2x price. Keep it off for Instagram likes.
+  For creator ethnicity / skin-color filtering, pass
+  `skinColor` as an array of code keys from `asian`, `black`, `latino`, `indian`,
+  `white`, `middleEast` (not inferred from `sentence`; uses the 2x advanced-filter
+  price).
+- See the [full content key tables](../skills/easykol/references/search-filters.md#content-filter-keys)
+  for `mainCategory`, `subCategory`, `tone` (one key or an array), `toneExclude`,
+  `formatTags` and `sceneTags` (arrays). These content options alone use the base price.
+  See [search filters](../skills/easykol/references/search-filters.md) for language,
+  activity (`lastPublishedDays` from 1 to 3650) and contact filters.
 - Read `GET /external/v2/intelligent-search/{taskId}` for status, effective
   filters, saved result pages and settlement. Reads are free. Follow `nextOffset`
   to read more stored rows. To continue a completed task, `POST` to the same path
   with `/next` appended and a new request's `idempotencyKey`. The task keeps its
   source mode and filters. A continuation may explicitly change the batch count.
   Use the original key for recovery from an uncertain submission.
+- To recover a task after losing the submission response, use the free
+  `POST /external/v2/intelligent-search/recover`. Send `request` containing the
+  exact original creation or continuation body, including its `idempotencyKey`.
+  For a continuation, also send `sourceTaskId` alongside `request` with the ID
+  from the original `/next` path. A match returns the normal V2 task response,
+  even when the budget is exhausted. If the original charge was recorded but
+  the queued job is missing, the server can resume that task under its original
+  ID. Recovery never creates a new search or charges again. A 409 means the
+  original request or charge could not be verified.
+  Only a missing task (404) allows a budget-checked retry with the original
+  body and key. Code 3952 means the budget is missing or expired.
+- Sending an empty array for `tone`, `formatTags` or `sceneTags` prevents the
+  parser from inferring that field. Omitting it allows inference.
+- Each creator row in `data` includes `reason` (empty if unavailable) and
+  `evidence` (null if unavailable). Evidence can include `matches` with a type
+  and optional field, value and detail, a `recommendation` and `retrieval` match
+  counts or flags. Preserve `screening` separately. See the [result contract](../skills/easykol/references/search-modes.md#result-contract).
 - Provide the original project ID and task ID for an owned website search. To
   export Excel for free, read `GET /external/v2/intelligent-search/{taskId}/export`
   or use the helper's `search-export --task-id <id> --output <path>`. Creator
@@ -94,6 +126,18 @@ to `POST /external/v2/intelligent-search`. Save the returned task ID and key.
 See [V2 search](../skills/easykol/references/search-modes.md) and
 [deployment errors](../skills/easykol/references/error-codes.md) for the task
 contract and how to handle an unsupported field or missing route.
+
+## V1 project reads
+
+Use a personal API key. All three reads are free.
+
+| Method | Scope and response |
+|---|---|
+| `GET /external/v1/favorites` | `scope=own` by default. Use `limit` (1–100, default 20) and `cursor` to page through `items`. Keep the same scope with `nextCursor`. |
+| `GET /external/v1/favorites/{projectId}` | Owned project by default. For this read and the list, active team administrators can use `scope=workspace` for currently shared summaries. Check `scope` on the response. |
+| `GET /external/v1/favorites/{projectId}/status` | Owners only. Returns `project`, `favoriteCount` and up to ten `recentSearches` with `id`, `status`, `createdAt` and `updatedAt`. |
+
+See [project commands](../skills/easykol/references/creator-workflows.md#project-favorites-and-excel).
 
 ## V1 profile, video and tracking
 

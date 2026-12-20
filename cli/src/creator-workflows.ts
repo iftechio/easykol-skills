@@ -2,6 +2,7 @@ import type { CommandDef, OptionDef } from './commands'
 import { apiRequest, emit, EXIT, fail, required } from './core'
 
 const projectId = { flags: '--project-id <id>', description: 'EasyKOL project ID (required)' }
+const projectScope = { flags: '--scope <scope>', description: 'own (default) | workspace (active team administrators, shared summaries only)' }
 const taskId = { flags: '--task-id <id>', description: 'ID returned when the task was created (required)' }
 const page: OptionDef[] = [
   { flags: '--limit <n>', description: 'page size, 1–100 (default 20)' },
@@ -12,6 +13,19 @@ const url = { flags: '--url <url>', description: 'direct creator profile URL (re
 const pathId = (value: string | undefined, name: string) => encodeURIComponent(required(value, name))
 const projectPath = (opts: Record<string, any>) => `/favorites/${pathId(opts.projectId, '--project-id')}`
 
+async function readProject(path: string, scope?: string, pagination?: Record<string, string | undefined>) {
+  if (scope !== undefined && scope !== 'own' && scope !== 'workspace')
+    fail(EXIT.PARAMS, '--scope must be own or workspace')
+  const query = { ...pagination, scope }
+  const data = await apiRequest<{ scope?: string }>({
+    path,
+    query: Object.values(query).some(value => value !== undefined) ? query : undefined,
+  })
+  if (scope === 'workspace' && data?.scope !== 'workspace')
+    fail(EXIT.PARAMS, 'The API did not confirm workspace access. Check support for team project summaries.')
+  emit(data)
+}
+
 function workflow(command: Omit<CommandDef, 'billing'>): CommandDef {
   return { ...command, billing: 'free (0 AI credits)' }
 }
@@ -19,18 +33,26 @@ function workflow(command: Omit<CommandDef, 'billing'>): CommandDef {
 export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
   workflow({
     name: 'favorites-projects',
-    summary: 'List your projects and find the project ID for a favorites action',
-    options: page,
-    async run({ limit, cursor }) {
-      emit(await apiRequest({ path: '/favorites', query: { limit, cursor } }))
+    summary: 'List owned projects or team-shared project summaries',
+    options: [...page, projectScope],
+    async run({ limit, cursor, scope }) {
+      await readProject('/favorites', scope, { limit, cursor })
     },
   }),
   workflow({
     name: 'favorites-project',
-    summary: 'Read a project by ID',
+    summary: 'Read an owned project or a team-shared summary by ID',
+    options: [projectId, projectScope],
+    async run(opts) {
+      await readProject(projectPath(opts), opts.scope)
+    },
+  }),
+  workflow({
+    name: 'favorites-project-status',
+    summary: 'Read your project, favorite count and up to 10 recent search task statuses',
     options: [projectId],
     async run(opts) {
-      emit(await apiRequest({ path: projectPath(opts) }))
+      emit(await apiRequest({ path: `${projectPath(opts)}/status` }))
     },
   }),
   workflow({

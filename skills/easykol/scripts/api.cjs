@@ -103,12 +103,38 @@ function loadActiveBudget() {
     return null;
   }
 }
-function saveActiveBudget(state) {
+function writeActiveBudget(state) {
   const payload = { ...state, apiBase: state.apiBase || currentApiBase() };
   writePrivateJson(ACTIVE_BUDGET_PATH, payload);
 }
-function clearActiveBudget() {
-  (0, import_node_fs.rmSync)(ACTIVE_BUDGET_PATH, { force: true });
+function saveActiveBudget(state) {
+  withBudgetLock(() => writeActiveBudget(state));
+}
+function clearActiveBudget(budgetId) {
+  withBudgetLock(() => {
+    if (budgetId && loadActiveBudget()?.budgetId !== budgetId) return;
+    (0, import_node_fs.rmSync)(ACTIVE_BUDGET_PATH, { force: true });
+  });
+}
+var roundPoints = (points) => Math.max(0, Math.round(points * 1e3) / 1e3);
+function writeLocalBalance(active) {
+  const remainingPoints = roundPoints(active.maxPoints - active.spentPoints - (active.reservedPoints ?? 0));
+  const updated = {
+    ...active,
+    remainingPoints,
+    status: remainingPoints > 0 ? "ACTIVE" : "EXHAUSTED",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  writeActiveBudget(updated);
+  return updated;
+}
+function topUpLocalBudget(budgetId, points) {
+  return withBudgetLock(() => {
+    const active = loadActiveBudget();
+    if (!active || active.mode !== "local" || active.budgetId !== budgetId || active.status === "CLOSED")
+      fail(EXIT.BUDGET, "Local budget changed or expired. Check budget-status before continuing.");
+    return writeLocalBalance({ ...active, maxPoints: roundPoints(active.maxPoints + points) });
+  });
 }
 function loadConfig() {
   try {
@@ -192,20 +218,10 @@ function estimateBillablePoints(opts) {
   if (version === 2) {
     if (method !== "POST") return 0;
     if (path2 === "/intelligent-search" || /^\/intelligent-search\/[^/]+\/next$/.test(path2)) {
-      const batchCount = Math.max(1, Math.min(10, Math.floor(Number(body2.batchCount ?? 1)) || 1));
-      const hasAdv = [
-        body2.tone,
-        body2.toneExclude,
-        body2.skinColor,
-        body2.gender,
-        body2.ageRange,
-        body2.faceOnCamera,
-        body2.formatTags,
-        body2.sceneTags,
-        body2.mainCategory,
-        body2.subCategory
-      ].some((v) => Array.isArray(v) ? v.length > 0 : v !== void 0 && v !== null && v !== "");
-      return batchCount * (hasAdv ? 2 : 1);
+      const points = opts.searchQuotePoints;
+      if (points === void 0 || !Number.isFinite(points) || points <= 0)
+        fail(EXIT.PARAMS, "A valid V2 search quote is required for local budgeting");
+      return points;
     }
     return 0;
   }
@@ -254,31 +270,45 @@ function estimateBillablePoints(opts) {
   return 0;
 }
 function recordLocalFallbackBudgetSpend(opts) {
-  if (!isBillableApiCall(opts)) return;
-  const active = loadActiveBudget();
-  if (!active || active.mode !== "local" || active.status === "CLOSED") return;
+  if (opts.version === 2 && !opts.localSearch) return;
+  if (!isBillableApiCall(opts) || loadActiveBudget()?.mode !== "local") return;
   const cost = estimateBillablePoints(opts);
   if (cost <= 0) return;
-  const spentPoints = Math.round((active.spentPoints + cost) * 1e3) / 1e3;
-  const remainingPoints = Math.max(0, Math.round((active.maxPoints - spentPoints) * 1e3) / 1e3);
-  saveActiveBudget({
-    ...active,
-    spentPoints,
-    remainingPoints,
-    status: remainingPoints <= 0 ? "EXHAUSTED" : "ACTIVE",
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  recordLocalCost(cost, opts.localSearch, "acknowledgement");
+}
+function recordLocalCost(cost, search, kind = "settlement") {
+  if (!Number.isFinite(cost) || cost < 0) return;
+  withBudgetLock(() => {
+    const active = loadActiveBudget();
+    if (!active || active.mode !== "local" || active.status === "CLOSED") return;
+    if (search && search.budgetId !== active.budgetId) return;
+    const previous = search && active.searchCharges?.[search.identity];
+    const holds = { ...active.searchReservations };
+    const held = search ? holds[search.identity] ?? 0 : 0;
+    if (!held && previous !== void 0 && (kind === "acknowledgement" || previous === cost)) return;
+    if (search) delete holds[search.identity];
+    writeLocalBalance({
+      ...active,
+      ...search && {
+        searchReservations: holds,
+        searchCharges: { ...active.searchCharges, [search.identity]: cost }
+      },
+      reservedPoints: roundPoints((active.reservedPoints ?? 0) - held),
+      spentPoints: roundPoints(active.spentPoints + cost - (previous ?? 0))
+    });
   });
 }
 function syncBudgetFromHeaders(res) {
   const budgetId = res.headers.get("x-budget-id");
   if (!budgetId) return;
   const existing = loadActiveBudget();
+  if (!existing || existing.budgetId !== budgetId || existing.mode === "local") return;
   const statusRaw = res.headers.get("x-budget-status") || existing?.status || "ACTIVE";
   const maxPoints = Number(res.headers.get("x-budget-max-points"));
   const spentPoints = Number(res.headers.get("x-budget-spent-points"));
   const remainingPoints = Number(res.headers.get("x-budget-remaining-points"));
   if (!Number.isFinite(maxPoints) || !Number.isFinite(spentPoints) || !Number.isFinite(remainingPoints)) return;
-  saveActiveBudget({
+  writeActiveBudget({
     budgetId,
     mode: "server",
     status: statusRaw,
@@ -292,19 +322,11 @@ function syncBudgetFromHeaders(res) {
     expiresAt: existing?.budgetId === budgetId ? existing.expiresAt : void 0
   });
 }
-async function apiFetch(opts) {
-  const cfg = loadConfig();
-  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
-    fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.", {
-      hint: "Configure your API key and email first"
-    });
-  }
-  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email);
-  const base = currentApiBase(cfg);
-  const activeBudget = loadActiveBudget();
+function checkRequestBudget(opts, allowPartial = false, activeBudget = loadActiveBudget()) {
   const billable = isBillableApiCall(opts);
   if (billable) {
     if (!activeBudget || activeBudget.status === "CLOSED") {
+      if (allowPartial) return false;
       fail(
         EXIT.BUDGET,
         "No active user budget. Ask the user how many AI credits they want to spend on this task, then run `budget-start --points <N>`.",
@@ -313,7 +335,14 @@ async function apiFetch(opts) {
         }
       );
     }
+    if (opts.requestBudgetId && activeBudget.budgetId !== opts.requestBudgetId || opts.localSearch && (activeBudget.mode !== "local" || activeBudget.budgetId !== opts.localSearch.budgetId)) {
+      if (allowPartial) return false;
+      fail(EXIT.BUDGET, "The active budget changed. Resume the saved request before continuing.");
+    }
+    if (opts.localSearch && activeBudget.searchReservations?.[opts.localSearch.identity] === estimateBillablePoints(opts))
+      return true;
     if (activeBudget.remainingPoints <= 0) {
+      if (allowPartial) return false;
       fail(
         EXIT.BUDGET,
         `Active budget (${activeBudget.budgetId}) reached its limit: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits. Ask the user if they want to add more credits, then run \`budget-topup --points <N>\` or \`budget-close\`.`,
@@ -325,6 +354,7 @@ async function apiFetch(opts) {
     if (activeBudget.mode === "local") {
       const needed = estimateBillablePoints(opts);
       if (needed > activeBudget.remainingPoints + 1e-9) {
+        if (allowPartial) return false;
         fail(
           EXIT.BUDGET,
           `Active local budget (${activeBudget.budgetId}) would be exceeded: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits, remaining ${activeBudget.remainingPoints}, next step needs up to ${needed}. Ask the user whether to add more credits via \`budget-topup --points <N>\`.`,
@@ -335,6 +365,19 @@ async function apiFetch(opts) {
       }
     }
   }
+  return true;
+}
+async function apiFetch(opts) {
+  const cfg = loadConfig();
+  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
+    fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.", {
+      hint: "Configure your API key and email first"
+    });
+  }
+  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email);
+  const base = currentApiBase(cfg);
+  const activeBudget = loadActiveBudget();
+  checkRequestBudget(opts, false, activeBudget);
   const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
   const url2 = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`;
   const authorization = opts.emailTrialBearer ? { Authorization: `Bearer ${opts.emailTrialBearer}` } : { "ek-api-key": cfg.apiKey, "ek-api-email": cfg.email };
@@ -381,7 +424,7 @@ async function apiCall(opts) {
     }
     return { ok: false, status: res.status, json: null, networkError };
   }
-  syncBudgetFromHeaders(res);
+  if (res.headers.has("x-budget-id")) withBudgetLock(() => syncBudgetFromHeaders(res));
   if (res.ok && !res.headers.get("x-budget-id")) {
     recordLocalFallbackBudgetSpend(opts);
   }
@@ -393,7 +436,7 @@ async function apiCall(opts) {
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) };
   }
   const latestSkillVersion = res.headers.get("x-easykol-latest-skill-version") || void 0;
-  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion };
+  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion, requestBudgetId: opts.requestBudgetId };
 }
 async function apiXlsx(opts) {
   const base = currentApiBase();
@@ -416,33 +459,49 @@ async function apiXlsx(opts) {
     fail(EXIT.NETWORK, "Search export download failed.");
   }
 }
+function isBudgetMissing(r) {
+  return (r.json?.statusCode ?? r.json?.code) === 3952 || r.json?.error === "EXTERNAL_BUDGET_NOT_FOUND";
+}
+function isBudgetExceeded(r) {
+  return (r.json?.statusCode ?? r.json?.code) === 3954 || r.json?.error === "EXTERNAL_BUDGET_EXCEEDED";
+}
+function syncBudgetFailure(r) {
+  const errCode = r.json?.statusCode ?? r.json?.code;
+  const errName = r.json?.error;
+  if (errCode === 3951 || isBudgetMissing(r) || errCode === 3953 || isBudgetExceeded(r) || errName === "EXTERNAL_BUDGET_REQUIRED" || errName === "EXTERNAL_BUDGET_CLOSED") {
+    if (isBudgetMissing(r) || errCode === 3953 || errName === "EXTERNAL_BUDGET_CLOSED") {
+      clearActiveBudget(r.requestBudgetId ?? r.json?.data?.budgetId);
+    } else if (isBudgetExceeded(r) && r.json?.data?.budgetId) {
+      const d = r.json.data;
+      withBudgetLock(() => {
+        const existing = loadActiveBudget();
+        if (!existing || existing.mode === "local" || existing.budgetId !== d.budgetId) return;
+        writeActiveBudget({
+          budgetId: String(d.budgetId),
+          status: Number(d.remainingPoints) <= 0 ? "EXHAUSTED" : "ACTIVE",
+          label: existing.label,
+          maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
+          spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
+          reservedPoints: Number(d.reservedPoints ?? 0),
+          remainingPoints: Number(d.remainingPoints ?? 0),
+          createdAt: existing.createdAt,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          expiresAt: existing.expiresAt
+        });
+      });
+    }
+    return true;
+  }
+  return false;
+}
 function failHttp(base, r) {
   if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
   const msg = r.json?.message || r.json?.error || `Request failed (HTTP ${r.status})`;
   const errCode = r.json?.statusCode ?? r.json?.code;
   const errName = r.json?.error;
-  if (errCode === 3951 || errCode === 3952 || errCode === 3953 || errCode === 3954 || errName === "EXTERNAL_BUDGET_REQUIRED" || errName === "EXTERNAL_BUDGET_NOT_FOUND" || errName === "EXTERNAL_BUDGET_CLOSED" || errName === "EXTERNAL_BUDGET_EXCEEDED") {
-    if (errCode === 3952 || errCode === 3953 || errName === "EXTERNAL_BUDGET_NOT_FOUND" || errName === "EXTERNAL_BUDGET_CLOSED") {
-      clearActiveBudget();
-    } else if ((errCode === 3954 || errName === "EXTERNAL_BUDGET_EXCEEDED") && r.json?.data?.budgetId) {
-      const d = r.json.data;
-      const existing = loadActiveBudget();
-      const sameExisting = existing && existing.budgetId === d.budgetId ? existing : null;
-      saveActiveBudget({
-        budgetId: String(d.budgetId),
-        status: Number(d.remainingPoints) <= 0 ? "EXHAUSTED" : "ACTIVE",
-        label: sameExisting ? sameExisting.label : null,
-        maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
-        spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
-        reservedPoints: Number(d.reservedPoints ?? 0),
-        remainingPoints: Number(d.remainingPoints ?? 0),
-        createdAt: sameExisting ? sameExisting.createdAt : void 0,
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        expiresAt: sameExisting ? sameExisting.expiresAt : void 0
-      });
-    }
+  if (syncBudgetFailure(r)) {
     fail(EXIT.BUDGET, msg, {
-      hint: errCode === 3954 || errName === "EXTERNAL_BUDGET_EXCEEDED" ? "Approved budget reached \u2014 stop paid work, deliver existing results, and ask user whether to run budget-topup --points <N>" : "Ask the user how many AI credits they want to spend, then run budget-start --points <N>"
+      hint: isBudgetExceeded(r) ? "Approved budget reached \u2014 stop paid work, deliver existing results, and ask user whether to run budget-topup --points <N>" : "Ask the user how many AI credits they want to spend, then run budget-start --points <N>"
     });
   }
   const lower = String(msg).toLowerCase();
@@ -468,7 +527,7 @@ async function apiRequest(opts) {
   const base = currentApiBase();
   const r = await apiCall(opts);
   if (r.ok) return r.json?.data ?? r.json;
-  if (opts.version === 2 && r.status === 404) fail(
+  if (opts.version === 2 && r.status === 404 && !isBudgetMissing(r)) fail(
     EXIT.PARAMS,
     "External search v2 endpoint or task is unavailable. Verify backend deployment and task ownership; no automatic V1 fallback."
   );
@@ -531,7 +590,7 @@ function clearAbandonedSessionLock() {
     if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
   }
 }
-function updateSearchSession(change) {
+function withBudgetLock(action) {
   (0, import_node_fs.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
   const staging = (0, import_node_fs.mkdtempSync)(sessionLock + "-");
   const marker = process.pid + "-" + (0, import_node_crypto.randomUUID)();
@@ -558,9 +617,17 @@ function updateSearchSession(change) {
         Atomics.wait(lockWait, 0, 0, 10);
       }
     }
+    return action();
+  } finally {
+    process.removeListener("exit", cleanUp);
+    cleanUp();
+  }
+}
+function updateSearchSession(change) {
+  withBudgetLock(() => {
     const state = loadSearchSession();
     if (change(state)) {
-      const temp = (0, import_node_path.join)(CONFIG_DIR, marker + ".tmp");
+      const temp = (0, import_node_path.join)(CONFIG_DIR, (0, import_node_crypto.randomUUID)() + ".tmp");
       try {
         (0, import_node_fs.writeFileSync)(temp, JSON.stringify(state, null, 2), { mode: 384, flag: "wx" });
         (0, import_node_fs.renameSync)(temp, SEARCH_SESSION_PATH);
@@ -568,10 +635,7 @@ function updateSearchSession(change) {
         (0, import_node_fs.rmSync)(temp, { force: true });
       }
     }
-  } finally {
-    process.removeListener("exit", cleanUp);
-    cleanUp();
-  }
+  });
 }
 function assertSearchSessionBudget(plannedCost, confirmSpend, session = loadSearchSession()) {
   const budget = searchSessionBudget();
@@ -596,18 +660,34 @@ function recordSearchSessionSpend(actualCost) {
     return true;
   });
 }
-function reserveSearchTaskBudget(identity, quota, confirmSpend, allowPartial = false) {
+function reserveSearchTaskBudget(identity, quota, confirmSpend, allowPartial = false, submission) {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, "Invalid search quote in the saved request");
   let reserved = true;
   updateSearchSession((state) => {
     const previous = state.reservations?.[identity];
-    if (previous !== void 0 && previous >= quota) return false;
-    const increase = quota - (previous ?? 0);
-    if (allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+    const increase = Math.max(0, quota - (previous ?? 0));
+    const active = submission ? loadActiveBudget() : null;
+    if (submission && !checkRequestBudget(submission.request, allowPartial, active)) {
       reserved = false;
       return false;
     }
-    assertSearchSessionBudget(increase, confirmSpend, state);
+    if (increase && allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+      reserved = false;
+      return false;
+    }
+    if (increase) assertSearchSessionBudget(increase, confirmSpend, state);
+    if (submission) {
+      submission.save();
+      if (active?.mode === "local" && !active.searchReservations?.[identity]) {
+        const points = quota / 10;
+        writeLocalBalance({
+          ...active,
+          searchReservations: { ...active.searchReservations, [identity]: points },
+          reservedPoints: roundPoints((active.reservedPoints ?? 0) + points)
+        });
+      }
+    }
+    if (previous !== void 0 && !increase) return false;
     state.reservations = { ...state.reservations, [identity]: quota };
     state.spent += increase;
     return true;
@@ -633,6 +713,9 @@ function countSearchResults(data) {
 }
 
 // src/budget.ts
+function emitLocalBudget({ searchCharges: _charges, searchReservations: _holds, ...summary }) {
+  emit(summary);
+}
 function parsePositivePoints(raw, flag) {
   const n = Number(required(raw, flag));
   if (!Number.isFinite(n) || n <= 0 || n > 1e5) {
@@ -711,7 +794,7 @@ var BUDGET_COMMANDS = [
       const { budgetId, local } = resolveBudgetState(opts);
       if (local || budgetId.startsWith("local_")) {
         if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
-        emit(local);
+        emitLocalBudget(local);
         return;
       }
       const data = await apiRequest({
@@ -719,7 +802,7 @@ var BUDGET_COMMANDS = [
         path: `/budgets/${encodeURIComponent(budgetId)}`
       });
       if (data.status === "CLOSED") {
-        clearActiveBudget();
+        clearActiveBudget(budgetId);
       } else {
         saveActiveBudget({ ...data, mode: "server" });
       }
@@ -740,17 +823,7 @@ var BUDGET_COMMANDS = [
       if (local || budgetId.startsWith("local_")) {
         if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
         if (local.status === "CLOSED") fail(EXIT.BUDGET, "This budget is closed. Run `budget-start --points <N>`.");
-        const maxPoints = Math.round((local.maxPoints + addPoints) * 1e3) / 1e3;
-        const remainingPoints = Math.max(0, Math.round((maxPoints - local.spentPoints) * 1e3) / 1e3);
-        const updated = {
-          ...local,
-          status: remainingPoints > 0 ? "ACTIVE" : "EXHAUSTED",
-          maxPoints,
-          remainingPoints,
-          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        saveActiveBudget(updated);
-        emit(updated);
+        emitLocalBudget(topUpLocalBudget(budgetId, addPoints));
         return;
       }
       const data = await apiRequest({
@@ -773,7 +846,7 @@ var BUDGET_COMMANDS = [
       const { budgetId, local } = resolveBudgetState(opts);
       if (local || budgetId.startsWith("local_")) {
         if (!local) {
-          clearActiveBudget();
+          clearActiveBudget(budgetId);
           fail(EXIT.BUDGET, "Local budget not found.");
         }
         const closed = {
@@ -781,8 +854,8 @@ var BUDGET_COMMANDS = [
           status: "CLOSED",
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
-        clearActiveBudget();
-        emit(closed);
+        clearActiveBudget(budgetId);
+        emitLocalBudget(closed);
         return;
       }
       const data = await apiRequest({
@@ -790,7 +863,7 @@ var BUDGET_COMMANDS = [
         path: `/budgets/${encodeURIComponent(budgetId)}/close`,
         body: {}
       });
-      clearActiveBudget();
+      clearActiveBudget(budgetId);
       emit({ ...data, mode: "server" });
     }
   }
@@ -1380,6 +1453,336 @@ var import_node_crypto4 = require("crypto");
 var import_node_fs3 = require("fs");
 var import_node_path2 = require("path");
 var import_node_util = require("util");
+
+// src/search-taxonomy.ts
+var categories = {
+  tech: ["phone3c", "pcHardware", "wearables", "outdoorPowerTech", "smartHome", "deskSetup", "techDiy", "techNews", "repair", "ev"],
+  fashion: ["styling", "panFashion", "streetStyle", "model", "luxury", "transformation"],
+  beauty: ["makeup", "skincare", "haircare", "nails", "personalCare"],
+  homeDecor: ["softDecor", "hardcoreDiy", "interiorDesign", "cleaningStorage", "gardening", "furnitureRefurb"],
+  goodsRec: ["appliances", "supermarket", "discounts", "outdoorGear", "sportsGear", "photoGear", "secondhand"],
+  family: ["couples", "parenting", "baby", "multipleKids", "lgbtq", "emotional"],
+  babyOnly: [],
+  pets: ["cats", "dogs", "reptiles", "exotic", "vet"],
+  lifestyle: ["vlog", "refinedLiving", "homeLiving", "luxuryLiving", "pov", "digitalNomad", "retirement"],
+  sportsFitness: ["fitness", "yoga", "dance", "cycling", "hiking", "ballSports", "proAthlete", "fatLoss"],
+  outdoorTravel: ["rv", "camping", "wildSurvival", "fishing", "sailing", "roadTrip", "cityTravel", "intlTravel"],
+  food: ["mukbang", "restaurantReview", "cooking", "healthyEating", "fatLossMeals", "mealPrep", "chef"],
+  diyArt: ["crafts", "woodworking", "models", "print3d", "painting", "instruments", "streetArt", "designer"],
+  entertainment: ["pranks", "couplesSkits", "campusSkits", "familySkits", "streetInterviews", "cosplay", "asmr"],
+  gaming: ["pcGames", "mobileGames", "consoleGames", "gameReviews", "esportsPlayers"],
+  comedy: ["funnySkits", "sketchComedy", "standup"],
+  knowledge: ["science", "humanitiesHistory", "natureClimate", "books", "apps", "lifeHacks", "funFacts", "news"],
+  professional: ["softwareDev", "finance", "teacher", "doctor", "agriculture", "legal", "immigration", "careerTips", "ecommerce", "sideHustle"],
+  finance: ["personalFinance", "investingTrading", "web3Crypto", "businessInsights", "realEstate", "insuranceTax"],
+  ai: ["aiNews", "aiProductivity", "aiCreativeArt", "aiSoftware", "aiHardware", "aiTutorials", "aiMonetization"],
+  education: ["studyVlog", "examsAdmission", "campusLife", "languageLearning", "studyAbroad"],
+  contentCreation: ["photoTutorials", "videoEditing", "vfxTutorials", "imageEditing"],
+  music: ["singer", "instruments", "djElectronic", "productionArranging", "studioGear"],
+  other: []
+};
+var mainCategories = Object.keys(categories);
+var subCategories = [...new Set(Object.values(categories).flat())];
+var tones = [
+  "luxurious",
+  "goodLooking",
+  "cute",
+  "downToEarth",
+  "refinedAesthetic",
+  "risque",
+  "authoritative",
+  "funny",
+  "healing"
+];
+var skinColors = ["asian", "black", "latino", "indian", "white", "middleEast"];
+var ages = [
+  "child",
+  "teen",
+  "youngAdult",
+  "middleAged",
+  "senior",
+  "18-24",
+  "25-34",
+  "35-44",
+  "45-54",
+  "55-64",
+  "65+"
+];
+var formatCodes = [
+  "voiceOver",
+  "unboxing",
+  "vlog",
+  "skit",
+  "pov",
+  "tutorial",
+  "comparison",
+  "beforeAfter",
+  "montage",
+  "prank",
+  "reaction",
+  "asmr",
+  "grwm",
+  "ootd",
+  "newsAnchor",
+  "storytime",
+  "funnySkits",
+  "dance",
+  "cosplay",
+  "streetInterview",
+  "science",
+  "gameHighlights",
+  "styling",
+  "aiGenerated",
+  "diy"
+];
+var sceneCodes = [
+  "outdoorNature",
+  "cityStreet",
+  "homeLiving",
+  "kitchen",
+  "office",
+  "bedroom",
+  "carInterior",
+  "deskSetup",
+  "mall",
+  "bathroom",
+  "gym",
+  "campus",
+  "restaurant",
+  "stage",
+  "sportsField",
+  "hospital",
+  "hotel",
+  "airport",
+  "wardrobe",
+  "gameScene"
+];
+var formatLabels = [
+  "\u53E3\u64AD\u8BB2\u89E3",
+  "Vlog\u65E5\u5E38",
+  "\u7B2C\u4E00\u89C6\u89D2POV",
+  "\u5267\u60C5\u6F14\u7ECE",
+  "\u4EA7\u54C1\u5F00\u7BB1",
+  "\u6559\u7A0B\u6B65\u9AA4",
+  "\u6DF7\u526A",
+  "\u641E\u7B11\u6BB5\u5B50",
+  "\u524D\u540E\u5BF9\u6BD4",
+  "Reaction",
+  "\u4EA7\u54C1\u7279\u5199",
+  "\u5BF9\u6BD4\u8BC4\u6D4B",
+  "\u6311\u6218\u6574\u86CA",
+  "\u821E\u8E48",
+  "OOTD",
+  "\u6C89\u6D78\u5F0FASMR",
+  "\u7A7F\u642D\u5E26\u8D27",
+  "\u6E38\u620F\u96C6\u9526",
+  "Cosplay",
+  "\u7F8E\u98DF\u63A2\u5E97",
+  "\u7A7F\u642D\u5206\u4EAB",
+  "\u7A7F\u642D\u5C55\u793A",
+  "GRWM",
+  "\u597D\u7269\u63A8\u8350",
+  "\u4EA7\u54C1\u63A8\u8350",
+  "\u79D1\u666E",
+  "\u6E38\u620F\u5B9E\u51B5",
+  "\u65B0\u95FB\u64AD\u62A5",
+  "\u8857\u5934\u91C7\u8BBF",
+  "\u77E5\u8BC6\u5206\u4EAB",
+  "\u52A8\u753B",
+  "DIY",
+  "\u52A8\u6F2B\u526A\u8F91",
+  "\u97F3\u4E50",
+  "\u63A2\u5E97",
+  "\u5F00\u7BB1",
+  "\u8857\u62CD",
+  "\u597D\u7269\u5206\u4EAB",
+  "\u6E38\u620F\u6D4B\u8BC4",
+  "\u751F\u6D3B\u5999\u62DB",
+  "\u5403\u64AD",
+  "\u4F5C\u54C1\u5C55\u793A",
+  "\u6E38\u620F\u653B\u7565",
+  "\u7ED8\u753B",
+  "\u4EA7\u54C1\u6D4B\u8BC4",
+  "\u751F\u6D3B\u8BB0\u5F55",
+  "\u70F9\u996A",
+  "\u821E\u8E48\u6311\u6218",
+  "\u5BA0\u7269\u65E5\u5E38",
+  "\u7FFB\u5531",
+  "ASMR",
+  "\u641E\u7B11",
+  "Meme",
+  "\u53D8\u88C5",
+  "\u6E38\u620F\u6280\u5DE7",
+  "AI\u751F\u6210",
+  "\u5BA0\u7269\u4E92\u52A8",
+  "\u6E38\u620F\u89E3\u8BF4",
+  "\u60C5\u4FA3\u4E92\u52A8",
+  "Storytime",
+  "\u70F9\u996A\u6559\u7A0B",
+  "\u64AD\u5BA2",
+  "Lipsync",
+  "\u821E\u8E48\u6559\u5B66",
+  "\u98DF\u8C31\u5206\u4EAB",
+  "\u5E55\u540E\u82B1\u7D6E",
+  "\u89D2\u8272\u626E\u6F14",
+  "\u60C5\u4FA3\u6BB5\u5B50",
+  "\u8DB3\u7403\u96C6\u9526",
+  "\u5065\u8EAB",
+  "\u5BB6\u5C45\u6539\u9020",
+  "RoomTour",
+  "\u77ED\u5267",
+  "DIY\u6559\u7A0B",
+  "\u5F71\u89C6\u526A\u8F91",
+  "\u7F8E\u98DF\u5236\u4F5C",
+  "\u8FD0\u52A8\u96C6\u9526",
+  "3D\u52A8\u753B",
+  "\u6D4B\u8BC4",
+  "\u6ED1\u96EA",
+  "\u5065\u8EAB\u65E5\u5E38",
+  "\u8FD0\u52A8\u65E5\u5E38",
+  "\u8BAD\u7EC3\u65E5\u5E38",
+  "\u76F4\u64AD\u5207\u7247",
+  "\u751F\u6D3BVlog",
+  "\u751F\u6D3BVLOG",
+  "Skit",
+  "POV\u7B2C\u4E00\u89C6\u89D2",
+  "transition",
+  "\u7A7F\u642D",
+  "\u6545\u4E8B\u5206\u4EAB",
+  "\u79D1\u666E\u8BB2\u89E3",
+  "AI\u52A8\u753B"
+];
+var sceneLabels = [
+  "\u6237\u5916\u81EA\u7136",
+  "\u57CE\u5E02\u8857\u5934",
+  "\u5C45\u5BB6\u751F\u6D3B",
+  "\u5BA4\u5185",
+  "\u5367\u5BA4",
+  "\u53A8\u623F",
+  "\u8F66\u5185",
+  "\u529E\u516C\u5BA4",
+  "\u5546\u573A",
+  "\u6821\u56ED",
+  "\u5065\u8EAB\u623F",
+  "\u6D74\u5BA4",
+  "\u9910\u5385",
+  "\u6E38\u620F\u573A\u666F",
+  "\u821E\u53F0",
+  "\u5DE5\u4F5C\u5BA4",
+  "\u684C\u642D",
+  "\u6D77\u8FB9",
+  "\u5BB6\u5EAD",
+  "\u5496\u5561\u9986",
+  "\u6F14\u5531\u4F1A",
+  "\u6559\u5BA4",
+  "\u8DB3\u7403\u573A",
+  "\u9152\u5E97",
+  "\u533B\u9662",
+  "\u53D1\u5ECA",
+  "\u7BEE\u7403\u573A",
+  "\u4E66\u623F",
+  "\u4F53\u80B2\u573A",
+  "\u519C\u573A",
+  "\u7403\u573A",
+  "\u8F66\u5E93",
+  "\u821E\u8E48\u5BA4",
+  "\u673A\u573A",
+  "\u5BA2\u5385",
+  "\u5316\u5986\u95F4",
+  "\u7F8E\u7532\u5E97",
+  "\u5F55\u97F3\u68DA",
+  "\u7F8E\u5BB9\u9662",
+  "\u6CF3\u6C60",
+  "\u8863\u5E3D\u95F4",
+  "\u6F14\u64AD\u5BA4",
+  "\u9152\u5427",
+  "\u5496\u5561\u5E97",
+  "\u97F3\u4E50\u8282",
+  "\u591C\u5E97",
+  "\u5A5A\u793C\u73B0\u573A",
+  "\u8D85\u5E02",
+  "\u9AD8\u5C14\u592B\u7403\u573A",
+  "\u6ED1\u96EA\u573A",
+  "\u9A6C\u573A",
+  "\u8BD5\u8863\u95F4",
+  "\u6D77\u6EE9",
+  "\u5B9E\u9A8C\u5BA4",
+  "\u6444\u5F71\u68DA",
+  "\u5C55\u4F1A",
+  "\u76F4\u64AD\u95F4",
+  "\u82B1\u56ED",
+  "\u5BBF\u820D",
+  "\u7535\u5F71\u9662",
+  "\u6E38\u4E50\u56ED",
+  "\u4E66\u5E97",
+  "\u5EAD\u9662",
+  "\u7EA2\u6BEF",
+  "\u51B0\u573A",
+  "\u535A\u7269\u9986",
+  "\u9732\u8425\u5730",
+  "\u6E38\u8247",
+  "\u4F1A\u8BAE\u5BA4",
+  "\u5BA0\u7269\u5E97",
+  "\u56FE\u4E66\u9986",
+  "\u8D5B\u8F66\u573A",
+  "\u513F\u7AE5\u623F",
+  "\u8FEA\u58EB\u5C3C",
+  "\u6ED1\u677F\u516C\u56ED",
+  "\u6392\u7403\u573A",
+  "\u6237\u5916",
+  "\u8857\u5934",
+  "\u5BB6\u5C45",
+  "\u5BB6\u5C45\u751F\u6D3B",
+  "\u751F\u6D3B\u573A\u666F",
+  "\u4E66\u684C",
+  "\u684C\u9762",
+  "\u5316\u5986\u53F0",
+  "\u5B66\u6821",
+  "\u5F55\u97F3\u5BA4",
+  "\u8BCA\u6240",
+  "\u98DE\u673A"
+];
+function check(value, flag, allowed) {
+  if (!allowed.includes(value))
+    fail(EXIT.PARAMS, `${flag} expects one of ${allowed.join("|")} (got ${value || "empty value"})`);
+  return value;
+}
+function single(value, flag, allowed) {
+  return value === void 0 ? void 0 : check(value.trim(), flag, allowed);
+}
+function multiple(value, flag, allowed, clearable = false) {
+  if (value === void 0) return;
+  if (clearable && value === "") return [];
+  const items = value.split(",");
+  if (items.length > 50) fail(EXIT.PARAMS, `${flag} accepts at most 50 values`);
+  return items.map((item) => check(item.trim(), flag, allowed));
+}
+function taxonomyFilters(opts) {
+  if (opts.skinColors !== void 0 && opts.ethnicities !== void 0)
+    fail(EXIT.PARAMS, "Use --skin-colors or --ethnicities");
+  if (opts.tone !== void 0 && opts.tones !== void 0)
+    fail(EXIT.PARAMS, "Use --tone or --tones");
+  const mainCategory = single(opts.mainCategory, "--main-category", mainCategories);
+  if (mainCategory && !categories[mainCategory].length && opts.subCategory !== void 0)
+    fail(EXIT.PARAMS, `${mainCategory} has no --sub-category options`);
+  const subCategory = single(opts.subCategory, "--sub-category", mainCategory ? categories[mainCategory] : subCategories);
+  const tone = multiple(opts.tones, "--tones", tones, true) ?? single(opts.tone, "--tone", tones);
+  const toneExclude = multiple(opts.toneExclude, "--tone-exclude", tones);
+  if (toneExclude?.some((key2) => Array.isArray(tone) ? tone.includes(key2) : tone === key2))
+    fail(EXIT.PARAMS, "A tone cannot be both included and excluded");
+  return {
+    mainCategory,
+    subCategory,
+    tone,
+    toneExclude,
+    skinColor: multiple(opts.skinColors ?? opts.ethnicities, "--skin-colors / --ethnicities", skinColors),
+    ageRange: single(opts.ageRange, "--age-range", ages),
+    formatTags: multiple(opts.formatTags, "--format-tags", [...formatCodes, ...formatLabels], true),
+    sceneTags: multiple(opts.sceneTags, "--scene-tags", [...sceneCodes, ...sceneLabels], true)
+  };
+}
+
+// src/search.ts
 var path = "/intelligent-search";
 var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
 function scope() {
@@ -1407,7 +1810,19 @@ function save(entry) {
 }
 function load(key2) {
   const target = file(searchRequestIdentity(key2));
-  return (0, import_node_fs3.existsSync)(target) ? JSON.parse((0, import_node_fs3.readFileSync)(target, "utf8")) : void 0;
+  if (!(0, import_node_fs3.existsSync)(target)) return void 0;
+  const entry = JSON.parse((0, import_node_fs3.readFileSync)(target, "utf8"));
+  if (entry.pendingSubmission === void 0 && !entry.taskId && entry.body?.idempotencyKey === key2)
+    entry.pendingSubmission = true;
+  if (entry.pendingSubmission && entry.submissionPid && entry.submissionPid !== process.pid) {
+    try {
+      process.kill(entry.submissionPid, 0);
+      fail(EXIT.NETWORK, "This search is being submitted. Wait for it to finish and resume the same key.");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  return entry;
 }
 function key(opts) {
   const value = opts.idempotencyKey ?? (0, import_node_crypto4.randomUUID)();
@@ -1471,8 +1886,6 @@ function searchInput(opts) {
     fail(EXIT.PARAMS, "--match-precision-mode must be strict|balanced|fuzzy");
   if (opts.locale && !["zh", "en"].includes(opts.locale))
     fail(EXIT.PARAMS, "--locale must be zh|en");
-  if (opts.tone !== void 0 && opts.tones !== void 0)
-    fail(EXIT.PARAMS, "Use --tone or --tones");
   const batchCount = number(opts.batches, "--batches", 1);
   const maxBatches = searchMode === "beta" ? 20 : 10;
   if (!Number.isInteger(batchCount) || batchCount < 1 || batchCount > maxBatches)
@@ -1512,15 +1925,8 @@ function searchInput(opts) {
       hasVideoCart: opts.hasVideoCart ? true : void 0,
       isAmzPartner: opts.isAmzPartner,
       gender: opts.gender,
-      skinColor: list(opts.skinColors),
-      ageRange: opts.ageRange,
-      mainCategory: opts.mainCategory,
-      subCategory: opts.subCategory,
-      tone: list(opts.tones) ?? opts.tone,
-      toneExclude: list(opts.toneExclude),
+      ...taxonomyFilters(opts),
       faceOnCamera: opts.faceOnCamera ? true : void 0,
-      formatTags: list(opts.formatTags),
-      sceneTags: list(opts.sceneTags),
       lastPublishedDays,
       useVisualScreening: opts.visual ? true : void 0,
       productRequirements: opts.product ? {
@@ -1574,7 +1980,7 @@ var inputOptions = [
   },
   { flags: "--view-min <n>", description: "minimum video views (Instagram only)" },
   { flags: "--view-max <n>", description: "maximum video views (Instagram only)" },
-  { flags: "--use-median-play-count", description: "use median views for the view range" },
+  { flags: "--use-median-play-count", description: "median views (2x): TikTok/YouTube --avg-min/--avg-max, Instagram --view-min/--view-max" },
   { flags: "--only-video-creators", description: "require Instagram video creators" },
   { flags: "--tags <list>", description: "explicit canonical tags" },
   { flags: "--keywords <list>", description: "explicit keywords" },
@@ -1583,33 +1989,34 @@ var inputOptions = [
   { flags: "--focus-keyword <text>", description: "focus keyword" },
   { flags: "--match-precision-mode <mode>", description: "strict | balanced | fuzzy matching" },
   { flags: "--bio-only", description: "match keywords in the creator bio only" },
-  { flags: "--has-contact", description: "require a contact record" },
-  { flags: "--has-direct-contact", description: "require a direct contact, such as email or phone" },
+  { flags: "--has-contact", description: "require a contact record (2x)" },
+  { flags: "--has-direct-contact", description: "require a direct contact, such as email or phone (2x)" },
   {
     flags: "--has-tk-shop",
     description: "require stored TikTok Shop presence (TIKTOK only)"
   },
-  { flags: "--has-video-cart", description: "require stored TikTok post-level product anchor evidence" },
+  { flags: "--has-video-cart", description: "require stored TikTok post-level product anchor evidence (2x)" },
   { flags: "--is-amz-partner", description: "require Amazon affiliate evidence (Instagram only)" },
-  { flags: "--gender <g>", description: "creator gender male | female" },
+  { flags: "--gender <g>", description: "creator gender male | female (2x)" },
   {
     flags: "--skin-colors <list>",
-    description: "creator skin-color code keys, comma separated"
+    description: `explicit creator ethnicity / skin-color codes, comma separated (2x): ${skinColors.join(" | ")}`
   },
-  { flags: "--age-range <range>", description: "creator age code key or numeric range" },
-  { flags: "--main-category <key>", description: "content main-category code key" },
-  { flags: "--sub-category <key>", description: "content sub-category code key" },
-  { flags: "--tone <key>", description: "content-tone code key" },
-  { flags: "--tones <list>", description: "include any of these content-tone code keys" },
-  { flags: "--tone-exclude <list>", description: "exclude these content-tone code keys" },
-  { flags: "--face-on-camera", description: "require a creator who appears on camera" },
-  { flags: "--format-tags <list>", description: "video-format code keys, comma separated" },
-  { flags: "--scene-tags <list>", description: "scene code keys, comma separated" },
+  { flags: "--ethnicities <list>", description: `alias for --skin-colors: ${skinColors.join(" | ")}` },
+  { flags: "--age-range <range>", description: `creator age (2x): ${ages.join(" | ")}` },
+  { flags: "--main-category <key>", description: `one main category: ${mainCategories.join(" | ")}` },
+  { flags: "--sub-category <key>", description: `choose one within the selected main category: ${subCategories.join(" | ")}` },
+  { flags: "--tone <key>", description: `one tone: ${tones.join(" | ")}` },
+  { flags: "--tones <list>", description: `include any, comma separated (empty string clears suggestions): ${tones.join(" | ")}` },
+  { flags: "--tone-exclude <list>", description: `exclude tones, comma separated: ${tones.join(" | ")}` },
+  { flags: "--face-on-camera", description: "require a creator who appears on camera (2x)" },
+  { flags: "--format-tags <list>", description: `comma-separated formats or exact website labels (empty string clears suggestions): ${formatCodes.join(" | ")}` },
+  { flags: "--scene-tags <list>", description: `comma-separated scenes or exact website labels (empty string clears suggestions): ${sceneCodes.join(" | ")}` },
   {
     flags: "--last-published-days <n>",
     description: "require a post in the last 1\u20133650 days"
   },
-  { flags: "--visual", description: "enable visual screening (beta only)" },
+  { flags: "--visual", description: "enable visual screening (beta only). In a bound project this can mark new creators LIKE or DISLIKE" },
   { flags: "--product <text>", description: "product description (beta only)" },
   {
     flags: "--audience <text>",
@@ -1652,7 +2059,7 @@ function fillPlan(opts, initial) {
 }
 var projectOption = {
   flags: "--project-id <id>",
-  description: "own project ID required for tasks created in the web app"
+  description: "bind a new search to your own project, or specify the original project for website tasks"
 };
 var resultOptions = [
   projectOption,
@@ -1663,11 +2070,20 @@ var resultOptions = [
   { flags: "--has-tk-shop", description: "only creators with TikTok Shop" },
   { flags: "--is-amz-partner", description: "only Amazon affiliates" }
 ];
+function checkProjectId(id2) {
+  if (id2 !== void 0 && (!id2.trim() || id2 !== id2.trim() || id2.length > 128))
+    fail(EXIT.PARAMS, "--project-id must be 1\u2013128 characters without surrounding whitespace");
+  return id2;
+}
+function confirmProject(task, projectId2) {
+  if (projectId2 !== void 0 && task?.effectiveParameters?.projectId !== projectId2)
+    fail(EXIT.PARAMS, "The search API did not confirm the requested project scope. Check the original task before continuing.");
+}
 function resultFilters(opts) {
   if (opts.attitude && !["LIKE", "SUPERLIKE", "DISLIKE", "NORATE"].includes(opts.attitude))
     fail(EXIT.PARAMS, "--attitude must be LIKE|SUPERLIKE|DISLIKE|NORATE");
   return {
-    projectId: opts.projectId,
+    projectId: checkProjectId(opts.projectId),
     attitude: opts.attitude,
     includeSimilarFavorites: opts.includeSimilarFavorites,
     hasEmail: opts.hasEmail,
@@ -1676,9 +2092,16 @@ function resultFilters(opts) {
     isAmzPartner: opts.isAmzPartner
   };
 }
+function localSearch(entry) {
+  if (entry.localBudgetId) return { identity: entry.identity, budgetId: entry.localBudgetId };
+}
 function reconcile(entry, task) {
-  if (task.settlement && !task.settlement.pending)
-    reconcileSearchTaskBudget(entry.identity, task.settlement.net * 10);
+  const net = task.settlement?.net;
+  if (task.settlement?.pending === false && typeof net === "number" && Number.isSafeInteger(net * 10) && net >= 0) {
+    reconcileSearchTaskBudget(entry.identity, net * 10);
+    const local = localSearch(entry);
+    if (local) recordLocalCost(net, local);
+  }
 }
 async function readSearchTask(taskId2, opts = {}) {
   const { projectId: projectId2, ...filters } = resultFilters(opts);
@@ -1687,8 +2110,9 @@ async function readSearchTask(taskId2, opts = {}) {
     path: `${path}/${encodeURIComponent(taskId2)}`,
     query: { projectId: projectId2, offset: opts.offset, limit: opts.limit, ...filters }
   });
-  if (projectId2 !== void 0 && task?.effectiveParameters?.projectId !== projectId2)
-    fail(EXIT.PARAMS, "The search API did not confirm the requested project scope.");
+  if (task?.taskId !== taskId2)
+    fail(EXIT.NETWORK, "The API returned a different task. Resume the original request before continuing.");
+  confirmProject(task, projectId2);
   const missingFilter = Object.entries(filters).some(
     ([field, value]) => value !== void 0 && task?.resultFilters?.[field] !== value
   );
@@ -1711,6 +2135,7 @@ async function prepareSearch(input) {
 }
 async function poll(entry, initial, opts, deadline, requireFinal) {
   let task = initial;
+  confirmProject(task, entry.projectId);
   while (opts.wait !== false && (requireFinal || !task.resultsReady) && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
     await new Promise(
       (resolve3) => setTimeout(resolve3, Math.min(3e3, Math.max(0, deadline - Date.now())))
@@ -1726,6 +2151,7 @@ async function poll(entry, initial, opts, deadline, requireFinal) {
         requireFinal ? `Polling interrupted for task ${task.taskId}.` : `Polling interrupted; taskId=${task.taskId}, idempotencyKey=${entry.key}${entry.projectId ? `, projectId=${entry.projectId}` : ""}. Read the existing task to resume.`
       );
     task = r.json?.data ?? r.json;
+    confirmProject(task, entry.projectId);
     if (!task || task.taskId !== entry.taskId || typeof task.status !== "string")
       fail(EXIT.NETWORK, "Invalid polling response. Never start a replacement search.");
   }
@@ -1753,24 +2179,89 @@ async function deliver(entry, initial, opts) {
     } : {}
   });
 }
+async function recoverSubmission(entry) {
+  const sourceTaskId = entry.path === path ? void 0 : decodeURIComponent(entry.path.split("/").at(-2));
+  const result = await apiCall({
+    version: 2,
+    method: "POST",
+    path: `${path}/recover`,
+    body: { request: entry.body, sourceTaskId }
+  });
+  if (!result.ok) {
+    if (result.status === 404 && !isBudgetMissing(result)) return null;
+    if (result.status === 409)
+      fail(EXIT.PARAMS, "The saved request does not match the existing search. No new search was submitted.");
+    failHttp(currentApiBase(), result);
+  }
+  const task = result.json?.data ?? result.json;
+  confirmProject(task, entry.projectId);
+  if (typeof task?.taskId !== "string" || !task.taskId.trim() || typeof task.status !== "string" || (task.sourceTaskId ?? void 0) !== sourceTaskId || task.taskId === sourceTaskId || (task.searchRoundId ?? void 0) !== entry.searchRoundId || !entry.projectId && !sourceTaskId && task.effectiveParameters?.projectId != null || entry.input && task.searchMode !== entry.input.searchMode || task.quote?.unit !== "taskPoints" || task.quote.reserved * 10 !== entry.quotedQuota) {
+    fail(EXIT.NETWORK, "The recovered task did not match the saved search. No new search was submitted.");
+  }
+  const local = localSearch(entry);
+  if (local) recordLocalCost(entry.quotedQuota / 10, local, "acknowledgement");
+  entry.taskId = task.taskId;
+  delete entry.pendingSubmission;
+  delete entry.submissionPid;
+  save(entry);
+  return task;
+}
 async function submit(entry, opts, refill = false) {
   number(opts.timeout, "--timeout", 120);
-  if (!reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill)) return null;
-  save(entry);
-  const r = await apiCall({
+  if (entry.pendingSubmission) {
+    const recovered = await recoverSubmission(entry);
+    if (recovered) return recovered;
+  }
+  const active = loadActiveBudget();
+  const originalBudgetId = entry.requestBudgetId ?? entry.localBudgetId;
+  if (entry.pendingSubmission && originalBudgetId && active?.budgetId !== originalBudgetId) {
+    if (refill) return null;
+    fail(EXIT.BUDGET, "The original budget is no longer active. No paid search was resubmitted.");
+  }
+  entry.requestBudgetId = active?.budgetId;
+  entry.localBudgetId = active?.mode === "local" ? active.budgetId : void 0;
+  const request = {
     version: 2,
     method: "POST",
     path: entry.path,
-    body: entry.body
+    body: entry.body,
+    searchQuotePoints: entry.quotedQuota / 10,
+    requestBudgetId: active?.budgetId,
+    localSearch: localSearch(entry)
+  };
+  if (!checkRequestBudget(request, refill, active)) return null;
+  const uncertainRetry = entry.pendingSubmission;
+  const reserved = reserveSearchTaskBudget(entry.identity, entry.quotedQuota, Boolean(opts.confirmSpend), refill, {
+    request,
+    save: () => {
+      const current = load(entry.key);
+      if (current && (current.taskId || current.pendingSubmission !== uncertainRetry || !(0, import_node_util.isDeepStrictEqual)(current.body, JSON.parse(JSON.stringify(entry.body)))))
+        fail(EXIT.NETWORK, "The saved search changed. Resume the original key before continuing.");
+      entry.pendingSubmission = true;
+      entry.submissionPid = process.pid;
+      save(entry);
+    }
   });
+  if (!reserved) return null;
+  const r = await apiCall(request);
   if (!r.ok) {
-    if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)
+    const budgetRefusal = r.status === 429 && isBudgetExceeded(r);
+    if (!uncertainRetry && r.status >= 400 && r.status < 500 && r.status !== 408 && (r.status !== 429 || budgetRefusal)) {
       reconcileSearchTaskBudget(entry.identity, 0);
+      if (request.localSearch) recordLocalCost(0, request.localSearch);
+      entry.pendingSubmission = false;
+      delete entry.submissionPid;
+      save(entry);
+    }
+    if (refill && syncBudgetFailure(r)) return null;
+    if (budgetRefusal || isBudgetMissing(r)) failHttp(currentApiBase(), r);
     if (r.networkError || r.status >= 500 || r.status === 408 || r.status === 429)
       fail(
         EXIT.NETWORK,
         refill ? "Continuation outcome uncertain. Never start a replacement search." : `Submission outcome uncertain; idempotencyKey=${entry.key}. Recover with ${resumeCommand(entry)}; never start a replacement search.`
       );
+    if (r.status === 404 && entry.projectId)
+      fail(EXIT.PARAMS, "Project or search unavailable. Check your project ID, ownership and task before retrying.");
     if (r.status === 404)
       fail(
         EXIT.PARAMS,
@@ -1785,13 +2276,40 @@ async function submit(entry, opts, refill = false) {
       refill ? "Invalid continuation response. Never start a replacement search." : `Invalid submission response; outcome uncertain. Recover with ${resumeCommand(entry)}; never create a replacement search.`
     );
   entry.taskId = task.taskId;
+  delete entry.pendingSubmission;
+  delete entry.submissionPid;
   save(entry);
   return task;
+}
+async function* storedRows(task, projectId2) {
+  let page2 = task;
+  let offset = 0;
+  for (; ; ) {
+    if (page2.taskId !== task.taskId || !page2.resultsReady || !Array.isArray(page2.data) || task.searchRoundId && page2.searchRoundId !== task.searchRoundId)
+      fail(EXIT.NETWORK, "The completed result page did not match this task and round. Resume the original request.");
+    for (const row of page2.data) {
+      if (typeof row?.kolId !== "string" || !row.kolId.trim())
+        fail(EXIT.NETWORK, "A creator has no stable ID. No further batch was requested.");
+      yield row;
+    }
+    if (page2.nextOffset == null) return;
+    if (!Number.isSafeInteger(page2.nextOffset) || page2.nextOffset <= offset || page2.nextOffset !== offset + page2.data.length)
+      fail(EXIT.NETWORK, "Invalid stored page offset. No further batch was requested.");
+    offset = page2.nextOffset;
+    page2 = await readSearchTask(task.taskId, { projectId: projectId2, offset, limit: 100 });
+  }
+}
+async function sourceCreatorIds(source, taskId2, projectId2) {
+  if (source.taskId !== taskId2 || source.status !== "COMPLETED")
+    fail(EXIT.NETWORK, "Cannot verify the completed source page. Resume the same continuation.");
+  const ids = /* @__PURE__ */ new Set();
+  for await (const row of storedRows(source, projectId2)) ids.add(row.kolId);
+  return [...ids];
 }
 async function fillSearch(root, first, opts, deadline, resume) {
   const { target, maxBatches } = root.fill;
   const data = [];
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set(root.fill.sourceKolIds);
   const tasks = [];
   let entry = root;
   let task = first;
@@ -1806,32 +2324,24 @@ async function fillSearch(root, first, opts, deadline, resume) {
     batches += count;
     const summary = { taskId: task.taskId, batches: count, received: 0, quote: task.quote, settlement: task.settlement };
     tasks.push(summary);
-    if (task.status !== "COMPLETED") {
-      stopReason = task.status === "FAILED" ? "failed" : "pending";
+    const failed = task.status === "FAILED";
+    if (task.status !== "COMPLETED" && !(failed && task.resultsReady === true)) {
+      stopReason = failed ? "failed" : "pending";
       break;
     }
-    let page2 = task;
-    let offset = 0;
-    for (; ; ) {
-      if (page2.taskId !== task.taskId || !page2.resultsReady || !Array.isArray(page2.data) || root.searchRoundId && page2.searchRoundId !== root.searchRoundId)
-        fail(EXIT.NETWORK, "The completed result page did not match this task and round. Resume the original request.");
-      for (const row of page2.data) {
-        if (typeof row?.kolId !== "string" || !row.kolId.trim())
-          fail(EXIT.NETWORK, "A creator has no stable ID. No further batch was requested.");
-        if (seen.has(row.kolId)) {
-          duplicateRows++;
-          continue;
-        }
-        seen.add(row.kolId);
-        data.push(row);
-        summary.received++;
-        if (data.length === target) break;
+    for await (const row of storedRows(task, root.projectId)) {
+      if (seen.has(row.kolId)) {
+        duplicateRows++;
+        continue;
       }
-      if (data.length === target || page2.nextOffset == null) break;
-      if (!Number.isSafeInteger(page2.nextOffset) || page2.nextOffset <= offset || page2.nextOffset !== offset + page2.data.length)
-        fail(EXIT.NETWORK, "Invalid stored page offset. No further batch was requested.");
-      offset = page2.nextOffset;
-      page2 = await readSearchTask(task.taskId, { projectId: root.projectId, offset, limit: 100 });
+      seen.add(row.kolId);
+      data.push(row);
+      summary.received++;
+      if (data.length === target) break;
+    }
+    if (failed) {
+      stopReason = "failed";
+      break;
     }
     if (data.length === target) break;
     if (!summary.received) {
@@ -1900,32 +2410,37 @@ var SEARCH_COMMANDS = [
     name: "search-v2",
     summary: "Create a fast, standard, beta, tag or keyword task (default fast)",
     billing: "server quote per batch; zero delivered results refunded after settlement",
-    options: [...inputOptions, ...fillOptions, ...paidOptions],
+    options: [...inputOptions, projectOption, ...fillOptions, ...paidOptions],
     async run(opts) {
       const idempotencyKey = key(opts);
       let entry = load(idempotencyKey);
+      const projectId2 = checkProjectId(opts.projectId);
       const suppliedSearchInput = Object.keys(opts).some(
-        (option) => !["idempotencyKey", "confirmSpend", "wait", "timeout", "target", "maxBatches", "roundId"].includes(option)
+        (option) => !["idempotencyKey", "confirmSpend", "wait", "timeout", "target", "maxBatches", "roundId", "projectId"].includes(option)
       );
-      if (entry && (roundId(opts) !== void 0 && roundId(opts) !== entry.searchRoundId || suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input) || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
+      if (entry && (projectId2 !== void 0 && projectId2 !== entry.projectId || roundId(opts) !== void 0 && roundId(opts) !== entry.searchRoundId || suppliedSearchInput && !(0, import_node_util.isDeepStrictEqual)(searchInput({ ...opts, roundId: entry.searchRoundId }), entry.input) || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to different search parameters");
       if (!entry) {
         const input = searchInput({ ...opts, roundId: roundId(opts) ?? (0, import_node_crypto4.randomUUID)() });
         const fill = fillPlan(opts, input.batchCount);
         const parsed = await prepareSearch(input);
+        if (projectId2 && parsed.supportsProjectRounds !== true)
+          fail(EXIT.PARAMS, "The API does not confirm project-bound search rounds. No paid search was submitted.");
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path,
           input,
+          projectId: projectId2,
           searchRoundId: input.searchRoundId,
           fill,
-          body: { ...parsed.parameters, idempotencyKey },
+          // Only the creation endpoint accepts projectId. Never inherit one from a parser.
+          body: { ...parsed.parameters, idempotencyKey, projectId: projectId2 },
           quotedQuota: quotedQuota(parsed.quote)
         };
       }
       if (entry.path !== path) fail(EXIT.PARAMS, "This idempotency key belongs to a continuation");
-      if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId), opts);
+      if (entry.taskId) return deliver(entry, await readSearchTask(entry.taskId, { projectId: entry.projectId }), opts);
       await deliver(entry, await submit(entry, opts), opts);
     }
   },
@@ -1957,7 +2472,7 @@ var SEARCH_COMMANDS = [
   },
   {
     name: "search-export",
-    summary: "Download a completed search task as filtered Excel",
+    summary: "Download available saved search results as filtered Excel",
     billing: "free",
     options: [
       { flags: "--task-id <id>", description: "search task ID (required)" },
@@ -2011,6 +2526,23 @@ var SEARCH_COMMANDS = [
         fail(EXIT.PARAMS, "--batches must be an integer from 1 to 20");
       if (entry && (entry.path !== target || opts.projectId !== void 0 && opts.projectId !== entry.projectId || batchCount !== void 0 && batchCount !== entry.body.batchCount || opts.target !== void 0 && Number(opts.target) !== entry.fill?.target || opts.maxBatches !== void 0 && Number(opts.maxBatches) !== entry.fill?.maxBatches))
         fail(EXIT.PARAMS, "This idempotency key belongs to a different continuation");
+      if (entry?.fill && (!entry.fill.sourceKolIds || !entry.searchRoundId && !entry.fill.sourceSaved && !entry.fill.sourceKolIds.length)) {
+        const original = entry;
+        const source = await readSearchTask(taskId2, { projectId: original.projectId });
+        const projectId2 = checkProjectId(original.projectId ?? source.effectiveParameters?.projectId);
+        const sourceKolIds = projectId2 || !source.searchRoundId ? await sourceCreatorIds(source, taskId2, projectId2) : [];
+        entry = withBudgetLock(() => {
+          const current = load(idempotencyKey);
+          if (!current?.fill || current.path !== original.path || !(0, import_node_util.isDeepStrictEqual)(current.body, original.body))
+            fail(EXIT.NETWORK, "The saved continuation changed. Resume the original request.");
+          if (current.fill.sourceSaved && current.fill.sourceKolIds) return current;
+          current.projectId = projectId2;
+          current.fill.sourceKolIds = sourceKolIds;
+          current.fill.sourceSaved = true;
+          save(current);
+          return current;
+        });
+      }
       if (!entry) {
         const source = await readSearchTask(taskId2, { projectId: opts.projectId });
         if (source.status !== "COMPLETED")
@@ -2021,14 +2553,20 @@ var SEARCH_COMMANDS = [
         const nextQuota = batchCount === void 0 ? sourceQuota : sourceQuota / Number(source.quote.batchCount) * batchCount;
         if (!Number.isSafeInteger(nextQuota) || nextQuota <= 0)
           fail(EXIT.NETWORK, "The source task did not return a valid per-batch quote");
+        const projectId2 = checkProjectId(opts.projectId ?? source.effectiveParameters?.projectId);
+        const fill = fillPlan(opts, batchCount ?? source.quote.batchCount);
+        if (fill) {
+          fill.sourceKolIds = projectId2 || !source.searchRoundId ? await sourceCreatorIds(source, taskId2, projectId2) : [];
+          fill.sourceSaved = true;
+        }
         entry = {
           identity: searchRequestIdentity(idempotencyKey),
           key: idempotencyKey,
           path: target,
-          projectId: opts.projectId,
+          projectId: projectId2,
           searchRoundId: source.searchRoundId,
-          fill: fillPlan(opts, batchCount ?? source.quote.batchCount),
-          body: { idempotencyKey, projectId: opts.projectId, batchCount },
+          fill,
+          body: { idempotencyKey, projectId: projectId2, batchCount },
           quotedQuota: nextQuota
         };
       }
@@ -3159,6 +3697,7 @@ var EMAIL_COMMANDS = [
 
 // src/creator-workflows.ts
 var projectId = { flags: "--project-id <id>", description: "EasyKOL project ID (required)" };
+var projectScope = { flags: "--scope <scope>", description: "own (default) | workspace (active team administrators, shared summaries only)" };
 var taskId = { flags: "--task-id <id>", description: "ID returned when the task was created (required)" };
 var page = [
   { flags: "--limit <n>", description: "page size, 1\u2013100 (default 20)" },
@@ -3168,24 +3707,44 @@ var title = { flags: "--title <text>", description: "project title (required)" }
 var url = { flags: "--url <url>", description: "direct creator profile URL (required)" };
 var pathId = (value, name) => encodeURIComponent(required(value, name));
 var projectPath = (opts) => `/favorites/${pathId(opts.projectId, "--project-id")}`;
+async function readProject(path2, scope2, pagination) {
+  if (scope2 !== void 0 && scope2 !== "own" && scope2 !== "workspace")
+    fail(EXIT.PARAMS, "--scope must be own or workspace");
+  const query = { ...pagination, scope: scope2 };
+  const data = await apiRequest({
+    path: path2,
+    query: Object.values(query).some((value) => value !== void 0) ? query : void 0
+  });
+  if (scope2 === "workspace" && data?.scope !== "workspace")
+    fail(EXIT.PARAMS, "The API did not confirm workspace access. Check support for team project summaries.");
+  emit(data);
+}
 function workflow(command2) {
   return { ...command2, billing: "free (0 AI credits)" };
 }
 var CREATOR_WORKFLOW_COMMANDS = [
   workflow({
     name: "favorites-projects",
-    summary: "List your projects and find the project ID for a favorites action",
-    options: page,
-    async run({ limit, cursor }) {
-      emit(await apiRequest({ path: "/favorites", query: { limit, cursor } }));
+    summary: "List owned projects or team-shared project summaries",
+    options: [...page, projectScope],
+    async run({ limit, cursor, scope: scope2 }) {
+      await readProject("/favorites", scope2, { limit, cursor });
     }
   }),
   workflow({
     name: "favorites-project",
-    summary: "Read a project by ID",
+    summary: "Read an owned project or a team-shared summary by ID",
+    options: [projectId, projectScope],
+    async run(opts) {
+      await readProject(projectPath(opts), opts.scope);
+    }
+  }),
+  workflow({
+    name: "favorites-project-status",
+    summary: "Read your project, favorite count and up to 10 recent search task statuses",
     options: [projectId],
     async run(opts) {
-      emit(await apiRequest({ path: projectPath(opts) }));
+      emit(await apiRequest({ path: `${projectPath(opts)}/status` }));
     }
   }),
   workflow({

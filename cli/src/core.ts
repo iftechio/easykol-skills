@@ -96,6 +96,9 @@ export interface ActiveBudgetState {
   updatedAt?: string
   expiresAt?: string
   apiBase?: string
+  /** Local-only costs, stored atomically with the balance to deduplicate interrupted submissions. */
+  searchCharges?: Record<string, number>
+  searchReservations?: Record<string, number>
 }
 
 export function validateApiBase(value: unknown): string {
@@ -136,13 +139,43 @@ export function loadActiveBudget(): ActiveBudgetState | null {
   }
 }
 
-export function saveActiveBudget(state: ActiveBudgetState): void {
+function writeActiveBudget(state: ActiveBudgetState): void {
   const payload: ActiveBudgetState = { ...state, apiBase: state.apiBase || currentApiBase() }
   writePrivateJson(ACTIVE_BUDGET_PATH, payload)
 }
 
-export function clearActiveBudget(): void {
-  rmSync(ACTIVE_BUDGET_PATH, { force: true })
+export function saveActiveBudget(state: ActiveBudgetState): void {
+  withBudgetLock(() => writeActiveBudget(state))
+}
+
+export function clearActiveBudget(budgetId?: string): void {
+  withBudgetLock(() => {
+    if (budgetId && loadActiveBudget()?.budgetId !== budgetId) return
+    rmSync(ACTIVE_BUDGET_PATH, { force: true })
+  })
+}
+
+const roundPoints = (points: number) => Math.max(0, Math.round(points * 1000) / 1000)
+
+function writeLocalBalance(active: ActiveBudgetState): ActiveBudgetState {
+  const remainingPoints = roundPoints(active.maxPoints - active.spentPoints - (active.reservedPoints ?? 0))
+  const updated: ActiveBudgetState = {
+    ...active,
+    remainingPoints,
+    status: remainingPoints > 0 ? 'ACTIVE' : 'EXHAUSTED',
+    updatedAt: new Date().toISOString(),
+  }
+  writeActiveBudget(updated)
+  return updated
+}
+
+export function topUpLocalBudget(budgetId: string, points: number): ActiveBudgetState {
+  return withBudgetLock(() => {
+    const active = loadActiveBudget()
+    if (!active || active.mode !== 'local' || active.budgetId !== budgetId || active.status === 'CLOSED')
+      fail(EXIT.BUDGET, 'Local budget changed or expired. Check budget-status before continuing.')
+    return writeLocalBalance({ ...active, maxPoints: roundPoints(active.maxPoints + points) })
+  })
 }
 
 interface SearchSessionState {
@@ -234,6 +267,7 @@ export interface RawResult {
   json: any
   networkError?: string
   latestSkillVersion?: string
+  requestBudgetId?: string
 }
 
 interface CallOptions {
@@ -244,6 +278,9 @@ interface CallOptions {
   version?: 1 | 2
   timeoutMs?: number
   emailTrialBearer?: string
+  searchQuotePoints?: number // Local budget only. Never sent to the API.
+  requestBudgetId?: string
+  localSearch?: { identity: string; budgetId: string }
 }
 
 function isEmailMutation({ method = 'GET', path }: CallOptions): boolean {
@@ -310,12 +347,12 @@ export function estimateBillablePoints(opts: CallOptions): number {
   if (version === 2) {
     if (method !== 'POST') return 0
     if (path === '/intelligent-search' || /^\/intelligent-search\/[^/]+\/next$/.test(path)) {
-      const batchCount = Math.max(1, Math.min(10, Math.floor(Number(body.batchCount ?? 1)) || 1))
-      const hasAdv = [
-        body.tone, body.toneExclude, body.skinColor, body.gender, body.ageRange,
-        body.faceOnCamera, body.formatTags, body.sceneTags, body.mainCategory, body.subCategory,
-      ].some((v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== ''))
-      return batchCount * (hasAdv ? 2 : 1)
+      // Continuations inherit filters and possibly multiple batches from the source.
+      // Their request body alone cannot tell us how much this operation costs.
+      const points = opts.searchQuotePoints
+      if (points === undefined || !Number.isFinite(points) || points <= 0)
+        fail(EXIT.PARAMS, 'A valid V2 search quote is required for local budgeting')
+      return points
     }
     return 0
   }
@@ -374,19 +411,41 @@ export function estimateBillablePoints(opts: CallOptions): number {
 }
 
 function recordLocalFallbackBudgetSpend(opts: CallOptions): void {
-  if (!isBillableApiCall(opts)) return
-  const active = loadActiveBudget()
-  if (!active || active.mode !== 'local' || active.status === 'CLOSED') return
+  if (opts.version === 2 && !opts.localSearch) return
+  if (!isBillableApiCall(opts) || loadActiveBudget()?.mode !== 'local') return
   const cost = estimateBillablePoints(opts)
   if (cost <= 0) return
-  const spentPoints = Math.round((active.spentPoints + cost) * 1000) / 1000
-  const remainingPoints = Math.max(0, Math.round((active.maxPoints - spentPoints) * 1000) / 1000)
-  saveActiveBudget({
-    ...active,
-    spentPoints,
-    remainingPoints,
-    status: remainingPoints <= 0 ? 'EXHAUSTED' : 'ACTIVE',
-    updatedAt: new Date().toISOString(),
+  recordLocalCost(cost, opts.localSearch, 'acknowledgement')
+}
+
+// Turn a hold into a charge on acknowledgement, or replace it with the final net
+// cost. A response arriving after the budget was replaced cannot spend the new one.
+export function recordLocalCost(
+  cost: number,
+  search?: CallOptions['localSearch'],
+  kind: 'acknowledgement' | 'settlement' = 'settlement',
+): void {
+  if (!Number.isFinite(cost) || cost < 0) return
+  withBudgetLock(() => {
+    const active = loadActiveBudget()
+    if (!active || active.mode !== 'local' || active.status === 'CLOSED') return
+    if (search && search.budgetId !== active.budgetId) return
+    const previous = search && active.searchCharges?.[search.identity]
+    const holds = { ...active.searchReservations }
+    const held = search ? holds[search.identity] ?? 0 : 0
+    // A slower recovery can arrive after a different process has read a refund.
+    // Only a fresh hold can turn a previously recorded amount back into a quote.
+    if (!held && previous !== undefined && (kind === 'acknowledgement' || previous === cost)) return
+    if (search) delete holds[search.identity]
+    writeLocalBalance({
+      ...active,
+      ...(search && {
+        searchReservations: holds,
+        searchCharges: { ...active.searchCharges, [search.identity]: cost },
+      }),
+      reservedPoints: roundPoints((active.reservedPoints ?? 0) - held),
+      spentPoints: roundPoints(active.spentPoints + cost - (previous ?? 0)),
+    })
   })
 }
 
@@ -394,12 +453,13 @@ function syncBudgetFromHeaders(res: Response): void {
   const budgetId = res.headers.get('x-budget-id')
   if (!budgetId) return
   const existing = loadActiveBudget()
+  if (!existing || existing.budgetId !== budgetId || existing.mode === 'local') return
   const statusRaw = (res.headers.get('x-budget-status') || existing?.status || 'ACTIVE') as ActiveBudgetState['status']
   const maxPoints = Number(res.headers.get('x-budget-max-points'))
   const spentPoints = Number(res.headers.get('x-budget-spent-points'))
   const remainingPoints = Number(res.headers.get('x-budget-remaining-points'))
   if (!Number.isFinite(maxPoints) || !Number.isFinite(spentPoints) || !Number.isFinite(remainingPoints)) return
-  saveActiveBudget({
+  writeActiveBudget({
     budgetId,
     mode: 'server',
     status: statusRaw,
@@ -414,20 +474,11 @@ function syncBudgetFromHeaders(res: Response): void {
   })
 }
 
-async function apiFetch(opts: CallOptions): Promise<Response> {
-  const cfg = loadConfig()
-  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
-    fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.', {
-      hint: 'Configure your API key and email first',
-    })
-  }
-  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email)
-  const base = currentApiBase(cfg)
-
-  const activeBudget = loadActiveBudget()
+export function checkRequestBudget(opts: CallOptions, allowPartial = false, activeBudget = loadActiveBudget()) {
   const billable = isBillableApiCall(opts)
   if (billable) {
     if (!activeBudget || activeBudget.status === 'CLOSED') {
+      if (allowPartial) return false
       fail(
         EXIT.BUDGET,
         'No active user budget. Ask the user how many AI credits they want to spend on this task, then run `budget-start --points <N>`.',
@@ -436,7 +487,15 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
         },
       )
     }
+    if ((opts.requestBudgetId && activeBudget.budgetId !== opts.requestBudgetId) ||
+        (opts.localSearch && (activeBudget.mode !== 'local' || activeBudget.budgetId !== opts.localSearch.budgetId))) {
+      if (allowPartial) return false
+      fail(EXIT.BUDGET, 'The active budget changed. Resume the saved request before continuing.')
+    }
+    if (opts.localSearch && activeBudget.searchReservations?.[opts.localSearch.identity] === estimateBillablePoints(opts))
+      return true
     if (activeBudget.remainingPoints <= 0) {
+      if (allowPartial) return false
       fail(
         EXIT.BUDGET,
         `Active budget (${activeBudget.budgetId}) reached its limit: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits. Ask the user if they want to add more credits, then run \`budget-topup --points <N>\` or \`budget-close\`.`,
@@ -448,6 +507,7 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
     if (activeBudget.mode === 'local') {
       const needed = estimateBillablePoints(opts)
       if (needed > activeBudget.remainingPoints + 1e-9) {
+        if (allowPartial) return false
         fail(
           EXIT.BUDGET,
           `Active local budget (${activeBudget.budgetId}) would be exceeded: spent ${activeBudget.spentPoints}/${activeBudget.maxPoints} AI credits, remaining ${activeBudget.remainingPoints}, next step needs up to ${needed}. Ask the user whether to add more credits via \`budget-topup --points <N>\`.`,
@@ -458,6 +518,21 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
       }
     }
   }
+  return true
+}
+
+async function apiFetch(opts: CallOptions): Promise<Response> {
+  const cfg = loadConfig()
+  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
+    fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.', {
+      hint: 'Configure your API key and email first',
+    })
+  }
+  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email)
+  const base = currentApiBase(cfg)
+
+  const activeBudget = loadActiveBudget()
+  checkRequestBudget(opts, false, activeBudget)
 
   const qs = opts.query
     ? '?' +
@@ -525,7 +600,7 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     return { ok: false, status: res.status, json: null, networkError }
   }
 
-  syncBudgetFromHeaders(res)
+  if (res.headers.has('x-budget-id')) withBudgetLock(() => syncBudgetFromHeaders(res))
   if (res.ok && !res.headers.get('x-budget-id')) {
     recordLocalFallbackBudgetSpend(opts)
   }
@@ -538,7 +613,7 @@ export async function apiCall(opts: CallOptions): Promise<RawResult> {
     return { ok: false, status: 0, json: null, networkError: e?.message || String(e) }
   }
   const latestSkillVersion = res.headers.get('x-easykol-latest-skill-version') || undefined
-  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion }
+  return { ok: res.ok, status: res.status, json: responseJson(text), latestSkillVersion, requestBudgetId: opts.requestBudgetId }
 }
 
 export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
@@ -563,44 +638,62 @@ export async function apiXlsx(opts: CallOptions): Promise<Buffer> {
   }
 }
 
+export function isBudgetMissing(r: RawResult) {
+  return (r.json?.statusCode ?? r.json?.code) === 3952 || r.json?.error === 'EXTERNAL_BUDGET_NOT_FOUND'
+}
+
+export function isBudgetExceeded(r: RawResult) {
+  return (r.json?.statusCode ?? r.json?.code) === 3954 || r.json?.error === 'EXTERNAL_BUDGET_EXCEEDED'
+}
+
+/** Keep a refused continuation's budget up to date even when returning a partial fill. */
+export function syncBudgetFailure(r: RawResult): boolean {
+  const errCode = r.json?.statusCode ?? r.json?.code
+  const errName = r.json?.error
+  if (
+    errCode === 3951 ||
+    isBudgetMissing(r) ||
+    errCode === 3953 ||
+    isBudgetExceeded(r) ||
+    errName === 'EXTERNAL_BUDGET_REQUIRED' ||
+    errName === 'EXTERNAL_BUDGET_CLOSED'
+  ) {
+    if (isBudgetMissing(r) || errCode === 3953 || errName === 'EXTERNAL_BUDGET_CLOSED') {
+      clearActiveBudget(r.requestBudgetId ?? r.json?.data?.budgetId)
+    } else if (isBudgetExceeded(r) && r.json?.data?.budgetId) {
+      const d = r.json.data
+      withBudgetLock(() => {
+        const existing = loadActiveBudget()
+        if (!existing || existing.mode === 'local' || existing.budgetId !== d.budgetId) return
+        writeActiveBudget({
+          budgetId: String(d.budgetId),
+          status: Number(d.remainingPoints) <= 0 ? 'EXHAUSTED' : 'ACTIVE',
+          label: existing.label,
+          maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
+          spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
+          reservedPoints: Number(d.reservedPoints ?? 0),
+          remainingPoints: Number(d.remainingPoints ?? 0),
+          createdAt: existing.createdAt,
+          updatedAt: new Date().toISOString(),
+          expiresAt: existing.expiresAt,
+        })
+      })
+    }
+    return true
+  }
+  return false
+}
+
 /** Map an HTTP failure to the right exit code + message, then exit. */
 export function failHttp(base: string, r: RawResult): never {
   if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`)
   const msg = r.json?.message || r.json?.error || `Request failed (HTTP ${r.status})`
   const errCode = r.json?.statusCode ?? r.json?.code
   const errName = r.json?.error
-  if (
-    errCode === 3951 ||
-    errCode === 3952 ||
-    errCode === 3953 ||
-    errCode === 3954 ||
-    errName === 'EXTERNAL_BUDGET_REQUIRED' ||
-    errName === 'EXTERNAL_BUDGET_NOT_FOUND' ||
-    errName === 'EXTERNAL_BUDGET_CLOSED' ||
-    errName === 'EXTERNAL_BUDGET_EXCEEDED'
-  ) {
-    if (errCode === 3952 || errCode === 3953 || errName === 'EXTERNAL_BUDGET_NOT_FOUND' || errName === 'EXTERNAL_BUDGET_CLOSED') {
-      clearActiveBudget()
-    } else if ((errCode === 3954 || errName === 'EXTERNAL_BUDGET_EXCEEDED') && r.json?.data?.budgetId) {
-      const d = r.json.data
-      const existing = loadActiveBudget()
-      const sameExisting = existing && existing.budgetId === d.budgetId ? existing : null
-      saveActiveBudget({
-        budgetId: String(d.budgetId),
-        status: Number(d.remainingPoints) <= 0 ? 'EXHAUSTED' : 'ACTIVE',
-        label: sameExisting ? sameExisting.label : null,
-        maxPoints: Number(d.maxPoints ?? existing?.maxPoints ?? 0),
-        spentPoints: Number(d.spentPoints ?? existing?.spentPoints ?? 0),
-        reservedPoints: Number(d.reservedPoints ?? 0),
-        remainingPoints: Number(d.remainingPoints ?? 0),
-        createdAt: sameExisting ? sameExisting.createdAt : undefined,
-        updatedAt: new Date().toISOString(),
-        expiresAt: sameExisting ? sameExisting.expiresAt : undefined,
-      })
-    }
+  if (syncBudgetFailure(r)) {
     fail(EXIT.BUDGET, msg, {
       hint:
-        errCode === 3954 || errName === 'EXTERNAL_BUDGET_EXCEEDED'
+        isBudgetExceeded(r)
           ? 'Approved budget reached — stop paid work, deliver existing results, and ask user whether to run budget-topup --points <N>'
           : 'Ask the user how many AI credits they want to spend, then run budget-start --points <N>',
     })
@@ -636,7 +729,7 @@ export async function apiRequest<T = unknown>(opts: CallOptions): Promise<T> {
   const base = currentApiBase()
   const r = await apiCall(opts)
   if (r.ok) return (r.json?.data ?? r.json) as T
-  if (opts.version === 2 && r.status === 404) fail(EXIT.PARAMS,
+  if (opts.version === 2 && r.status === 404 && !isBudgetMissing(r)) fail(EXIT.PARAMS,
     'External search v2 endpoint or task is unavailable. Verify backend deployment and task ownership; no automatic V1 fallback.')
   failHttp(base, r)
 }
@@ -699,7 +792,7 @@ function clearAbandonedSessionLock(): void {
   }
 }
 
-function updateSearchSession(change: (state: SearchSessionState) => boolean): void {
+export function withBudgetLock<T>(action: () => T): T {
   mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 })
   const staging = mkdtempSync(sessionLock + '-')
   const marker = process.pid + '-' + randomUUID()
@@ -726,19 +819,25 @@ function updateSearchSession(change: (state: SearchSessionState) => boolean): vo
         Atomics.wait(lockWait, 0, 0, 10)
       }
     }
+    return action()
+  } finally {
+    process.removeListener('exit', cleanUp)
+    cleanUp()
+  }
+}
+
+function updateSearchSession(change: (state: SearchSessionState) => boolean): void {
+  withBudgetLock(() => {
     const state = loadSearchSession()
     if (change(state)) {
       // The temp file is on the same filesystem. Readers see one complete JSON snapshot.
-      const temp = join(CONFIG_DIR, marker + '.tmp')
+      const temp = join(CONFIG_DIR, randomUUID() + '.tmp')
       try {
         writeFileSync(temp, JSON.stringify(state, null, 2), { mode: 0o600, flag: 'wx' })
         renameSync(temp, SEARCH_SESSION_PATH)
       } finally { rmSync(temp, { force: true }) }
     }
-  } finally {
-    process.removeListener('exit', cleanUp)
-    cleanUp()
-  }
+  })
 }
 
 /**
@@ -776,18 +875,43 @@ export function recordSearchSessionSpend(actualCost: number): void {
 }
 
 /** v2 quotes are task points; keep the shared session guard in raw quota (10 per point). */
-export function reserveSearchTaskBudget(identity: string, quota: number, confirmSpend: boolean, allowPartial = false): boolean {
+export function reserveSearchTaskBudget(
+  identity: string,
+  quota: number,
+  confirmSpend: boolean,
+  allowPartial = false,
+  submission?: { request: CallOptions; save: () => void },
+): boolean {
   if (!Number.isSafeInteger(quota) || quota < 0) fail(EXIT.PARAMS, 'Invalid search quote in the saved request')
   let reserved = true
   updateSearchSession(state => {
     const previous = state.reservations?.[identity]
-    if (previous !== undefined && previous >= quota) return false
-    const increase = quota - (previous ?? 0)
-    if (allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+    const increase = Math.max(0, quota - (previous ?? 0))
+    const active = submission ? loadActiveBudget() : null
+    if (submission && !checkRequestBudget(submission.request, allowPartial, active)) {
       reserved = false
       return false
     }
-    assertSearchSessionBudget(increase, confirmSpend, state)
+    if (increase && allowPartial && !confirmSpend && state.spent + increase > searchSessionBudget()) {
+      reserved = false
+      return false
+    }
+    if (increase) assertSearchSessionBudget(increase, confirmSpend, state)
+    if (submission) {
+      // Persist the recovery key before the hold. Both budget checks and the
+      // balance write run under this lock, and no paid call starts inside it.
+      submission.save()
+      if (active?.mode === 'local' && !active.searchReservations?.[identity]) {
+        const points = quota / 10
+        writeLocalBalance({
+          ...active,
+          searchReservations: { ...active.searchReservations, [identity]: points },
+          reservedPoints: roundPoints((active.reservedPoints ?? 0) + points),
+        })
+      }
+    }
+    // Deferred discovery settlement still needs its initial zero-cost receipt.
+    if (previous !== undefined && !increase) return false
     state.reservations = { ...state.reservations, [identity]: quota }
     state.spent += increase
     return true

@@ -9,6 +9,23 @@ collection, use the [crawler hub workflow](crawlers.md). Preserve the
 selected source, filters and scope. For content fit, apply the same
 [work evidence checks](creator-match-review.md) to crawler candidates.
 
+### X (Twitter) creator search
+
+Use the signed-in [X Smart Search page](https://app.easykol.com/x-smart-search)
+for X creator discovery. Verify the intended account, then use the page's smart
+or keyword search according to the brief. Use the filters the page exposes and
+report any requested constraint the results cannot verify. Apply the user's
+authorized scope to any displayed quote before starting a paid search.
+
+Keep average and median **post views** distinct and report the available
+matching posts or profile evidence. Provide clickable X profile links. When the
+user asks to save results, select the intended project in the X search page,
+save the selected creators and verify their saved status there.
+
+For a mixed-platform brief, use this page for X and the API workflow below for
+YouTube, TikTok and Instagram. Count results toward the same requested total.
+For a single known X profile, see [profile lookup](creator-evaluation.md#profile).
+
 ### Choose a Mode
 
 The bundled helper calls the deployed external V2 API. Read

@@ -15,6 +15,11 @@ them to EasyKOL's profile summary when using them.
 This is the first thing to run when the user pastes a creator URL or asks "what can
 you tell me about this creator?"
 
+For a known X (Twitter) creator, pass the full profile URL for basic profile
+lookup. Report the fields returned for that profile. Use the [X website
+workflow](search-workflow.md#x-twitter-creator-search) for X discovery and
+post-view filters.
+
 When present, `medianPlayCount` and `medianLikeCount` summarize up to 10 recent
 non-pinned posts. Use the corresponding sample counts and retain missing values.
 

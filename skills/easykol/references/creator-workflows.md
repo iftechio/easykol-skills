@@ -13,6 +13,9 @@ returned filter or evidence fields before describing a match as verified.
 ## Project favorites and Excel
 
 Use the signed-in account's personal API key. Project and status reads are free.
+The API favorites lists, shares and Excel exports cover YouTube, TikTok and
+Instagram. Use the [X Smart Search page](search-workflow.md#x-twitter-creator-search)
+to save X creators to a project.
 
 - `favorites-projects` and `favorites-project --project-id <id>` default to `--scope own`. Keep the same scope when paging with `--cursor`.
 - Active team administrators can use `favorites-projects --scope workspace` and `favorites-project --scope workspace --project-id <id>` for summaries of active projects shared with their team. The response must confirm `scope=workspace`. Descriptions are withheld. A shared summary grants no access to private tasks, creator lists or writes. If access is denied, report that outcome without retrying under a different scope.
@@ -22,7 +25,7 @@ Use the signed-in account's personal API key. Project and status reads are free.
 - Use `favorites-add` or `favorites-remove` with `--project-id <id> --kol-ids <id,id>`. Use the stable EasyKOL creator IDs returned by the API. Each request accepts up to 100 IDs. Report per-creator status. Existing NO and Superlike ratings are preserved when adding. Removing clears the favorite status for the selected creator in that project.
 - A project can include searches or other work. Confirm the exact project and the user's intent to delete the project before using `favorites-delete --project-id <id> --confirm-delete`. EasyKOL protects the default project.
 - `favorites-share --project-id <id> --scope workspace` creates a read-only snapshot for active members of the owner's enterprise. Recipients read it using `favorites-shared --share-key <key>` with their EasyKOL identity. Pass `nextOffset` as `--offset` for additional pages. Use `--scope public` only when the user requests public access and return the browser URL. Public pages contain creator names, handles and platforms. `--scope off` revokes the share. The default expiry is 7 days. Set or refresh the scope to capture the current favorites again.
-- `favorites-export --project-id <id> --days 7 --lang en` starts the standard EasyKOL personal favorites Excel export for that project. Ask for the period if unclear (1, 7 or 30 days). The export uses the account's web export columns. Keep the returned `taskId` and use `favorites-export-result --project-id <id> --task-id <id>` to get its status and download URL. Share downloads only with the intended recipient. Export and status reads cost 0 AI credits. For the website search result export, project pending review, NO or Superlike categories, or enterprise collection details, use the corresponding website workflow.
+- `favorites-export --project-id <id> --days 7 --lang en` starts the standard EasyKOL personal favorites Excel export for that project. Ask for the period if unclear (1, 7 or 30 days). The export uses the account's web export columns. Keep the returned `taskId` and use `favorites-export-result --project-id <id> --task-id <id>` to get its status and download URL. While the export is pending, keep checking that same task. Share downloads only with the intended recipient. Export and status reads cost 0 AI credits. For the website search result export, project pending review, NO or Superlike categories, or enterprise collection details, use the corresponding website workflow.
 
 ## Standalone fake-follower report
 

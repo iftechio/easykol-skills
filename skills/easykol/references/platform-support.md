@@ -1,21 +1,28 @@
 # Platform Support
 
-Platform values passed to API helper: `YOUTUBE`, `TIKTOK`, `INSTAGRAM` (one per call).
+Discovery commands with a `--platform` flag use `YOUTUBE`, `TIKTOK` or
+`INSTAGRAM` (one per call). The `kol` command derives the platform from the
+profile URL.
 
 ## Command Availability by Platform
 
-| Command | YouTube | TikTok | Instagram |
-|---------|:-------:|:------:|:---------:|
-| `search-v2` / `parse-v2` | ✅ | ✅ | ✅ |
-| `search` (legacy) | ✅ | ✅ | ✅ |
-| `parse` | ✅ | ✅ | ✅ |
-| `more-words` | ✅ | ✅ | ✅ |
-| `kol` | ✅ | ✅ | ✅ |
-| `similar` | ✅ | ✅ | ✅ |
-| `audience` | ✅ | ✅ | ✅ |
-| `emails` | ✅ | ✅ | ✅ |
-| `video` | ✅ | ✅ | ✅ (posts/reels) |
-| [Lite Audience screening](lite-audience.md) | ✅ | ✅ | ✅ |
+| Workflow | YouTube | TikTok | Instagram | X (Twitter) |
+|----------|:-------:|:------:|:---------:|:-----------:|
+| `search-v2` / `parse-v2` | ✓ | ✓ | ✓ | — |
+| Legacy `search`, `parse`, `more-words` | ✓ | ✓ | ✓ | — |
+| [X Smart Search and project favorites on the website](search-workflow.md#x-twitter-creator-search) | — | — | — | ✓ |
+| `kol` profile lookup | ✓ | ✓ | ✓ | Basic profile |
+| `similar` | ✓ | ✓ | ✓ | — |
+| `creator-recent-posts` | ✓ | ✓ | ✓ | — |
+| `creators-by-email` and `emails` | ✓ | ✓ | ✓ | — |
+| `audience` and `fake-followers` | ✓ | ✓ | ✓ | — |
+| [Lite Audience screening](lite-audience.md) on the website | ✓ | ✓ | ✓ | — |
+| API favorites list, sharing and Excel export | ✓ | ✓ | ✓ | — |
+| `tiktok-cart` | — | ✓ | — | — |
+| `video` | ✓ | ✓ | ✓ (posts/reels) | — |
+
+A dash marks a platform outside the documented workflow. The [video URL
+table](#video-supported-url-types) also covers Facebook and Threads.
 
 ## Field Notes by Command
 
@@ -33,6 +40,10 @@ Platform values passed to API helper: `YOUTUBE`, `TIKTOK`, `INSTAGRAM` (one per 
 > The table describes these legacy command responses. V2 search returns the
 > saved YouTube country when available. Treat missing country and creator language
 > separately.
+
+For X, provide a complete `https://x.com/…` or `https://twitter.com/…` profile
+URL to `kol`. Use the basic profile fields that are returned and leave missing
+metrics unknown. Use X Smart Search for X post-view filters and result evidence.
 
 ### `audience` result fields
 

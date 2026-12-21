@@ -4,9 +4,9 @@ description: >-
   Get EasyKOL creator, recent-post, competitor research, audience, contact and
   placement data for YouTube, TikTok and Instagram. Find creators, reverse-search
   competitor brand collaborations, run Lite Audience screening, manage or export
-  lists, and use the authorized EasyKOL outreach workflow to send and monitor
-  email. The user's own AI analyzes the data and prepares outreach copy. Also
-  supports Feishu Bitable metric backfill.
+  lists, and check, draft, send or monitor outreach email with authorization.
+  Use the signed-in website for X (Twitter) creator search. Also supports Feishu
+  Bitable metric backfill.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
 # EasyKOL
@@ -21,16 +21,21 @@ directly or after export, and to prepare outreach copy when requested.
 | User goal | Start here |
 |---|---|
 | Find creators by brief, keyword, tag or a similar account. Continue a search or export results. | [Creator discovery and search results](references/search-workflow.md) |
+| Search X (Twitter) for creators or save X results to a project. | [X Smart Search on the website](references/search-workflow.md#x-twitter-creator-search) |
 | Reverse-search competitor brand or product collaborations across TikTok, Instagram and YouTube (按竞品), with original posts and disclosure classification. | [Competitor research](references/competitor-research.md) |
 | Collect creators from platform keywords, hashtags, sounds, followers or following, or start a background full crawl. | [Crawler workflows](references/crawlers.md) |
-| Profile a creator, check recent posts, find contact email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
+| Profile a creator, check recent posts, find an email from a profile or find profiles from an email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
 | Check whether a creator's actual work meets a campaign brief. | [Creator match review](references/creator-match-review.md) |
 | Run independent **Lite Audience** screening for TikTok, Instagram or YouTube (轻度／超轻度受众分析). | [Lite Audience web workflow](references/lite-audience.md) |
 | Get a full audience report with demographic and suspected fake-follower estimates. | [Full audience analysis](references/creator-evaluation.md#audience-analysis) |
 | Manage favorites, shared lists, standalone fake-follower reports or TikTok Shop product anchors. | [Creator workflows](references/creator-workflows.md) |
-| Manage templates, connected mailboxes and follow-ups. Prepare your own copy or use your AI to interpret replies. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
-| Import recipients, send batches, monitor sent mail and inbox, or bind a mailbox. | [Recipient import](references/email-web.md#import-a-recipient-list) and [email web workflow](references/email-web.md) |
+| Check an outreach email for risks, generate a personalized draft, analyze a reply, or prepare a counteroffer. | [Pre-send checks](references/email.md#check-an-email-before-sending), [personalized drafts](references/email.md#write-personalized-outreach), and [reply analysis and negotiation](references/email.md#analyze-a-reply-and-prepare-a-counteroffer) |
+| Manage templates or follow-ups, or send one reviewed email or reply through the API. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
+| Bind a mailbox, import recipients, schedule or send a batch, or monitor send plans and synced replies. | [Email web workflow](references/email-web.md) |
 | Read saved placement metrics or automate a Feishu Bitable. | [Tracked placements](references/tracked-videos.md) or [Feishu workflow](references/feishu-workflow.md) |
+
+Check [platform support](references/platform-support.md) before choosing the API
+helper or website for a specific operation.
 
 ## Set up access
 

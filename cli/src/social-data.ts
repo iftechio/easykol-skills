@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
 import type { CommandDef } from './commands'
-import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
+import { apiRequest, emit, EXIT, fail, readLocalTextFile, readStdin, required } from './core'
 
 interface SocialDataRoute {
   path: string
@@ -125,7 +124,7 @@ export const SOCIAL_DATA_COMMANDS: CommandDef[] = [
       } else if (opts.bodyFile !== undefined) {
         const raw = opts.bodyFile === '-'
           ? await readStdin()
-          : readFileSync(String(opts.bodyFile), 'utf8')
+          : readLocalTextFile(String(opts.bodyFile), '--body-file')
         body = parseJsonObject(raw, '--body-file')
       }
 

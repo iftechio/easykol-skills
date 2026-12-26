@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.4";
+var CLI_VERSION = "0.9.5";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -537,7 +537,7 @@ function failHttp(base, r) {
   if (r.status === 400) fail(EXIT.PARAMS, msg);
   if (r.status === 402 || r.status === 403 && lower.includes("ai credits exhausted") || lower.includes("quota") || lower.includes("\u914D\u989D") || lower.includes("insufficient")) {
     fail(EXIT.QUOTA, msg, {
-      url: `${base}/skills/dashboard#quota`,
+      url: `${base}/settings/quotaQuery`,
       hint: "Insufficient quota \u2014 top up"
     });
   }
@@ -562,6 +562,53 @@ function readStdin() {
     process.stdin.on("data", (c) => buf += c);
     process.stdin.on("end", () => resolve5(buf));
   });
+}
+function readLocalTextFile(filePath, flagName, maxBytes = 10 * 1024 * 1024) {
+  let st;
+  try {
+    st = (0, import_node_fs.statSync)(filePath);
+  } catch (err) {
+    fail(
+      EXIT.PARAMS,
+      `Unable to read ${flagName}: ${err?.code === "ENOENT" ? "file not found" : "file cannot be accessed"}`
+    );
+  }
+  if (!st.isFile()) {
+    fail(EXIT.PARAMS, `${flagName} must point to a regular file`);
+  }
+  if (st.size > maxBytes) {
+    fail(EXIT.PARAMS, `${flagName} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+  }
+  try {
+    return (0, import_node_fs.readFileSync)(filePath, "utf8");
+  } catch {
+    fail(EXIT.PARAMS, `Unable to read ${flagName}: file cannot be read`);
+  }
+}
+function readLocalBinaryFile(filePath, flagName, maxBytes = 25 * 1024 * 1024) {
+  let st;
+  try {
+    st = (0, import_node_fs.statSync)(filePath);
+  } catch (err) {
+    fail(
+      EXIT.PARAMS,
+      `Unable to read ${flagName}: ${err?.code === "ENOENT" ? "file not found" : "file cannot be accessed"}`
+    );
+  }
+  if (!st.isFile()) {
+    fail(EXIT.PARAMS, `${flagName} must point to a regular file`);
+  }
+  if (st.size === 0) {
+    fail(EXIT.PARAMS, `${flagName} cannot be empty`);
+  }
+  if (st.size > maxBytes) {
+    fail(EXIT.PARAMS, `${flagName} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+  }
+  try {
+    return (0, import_node_fs.readFileSync)(filePath);
+  } catch {
+    fail(EXIT.PARAMS, `Unable to read ${flagName}: file cannot be read`);
+  }
 }
 function searchSessionBudget() {
   const raw = process.env.EASYKOL_SEARCH_SESSION_BUDGET;
@@ -4364,7 +4411,6 @@ var EMAIL_COMMANDS = [
 ];
 
 // src/email-mailbox.ts
-var import_node_fs9 = require("fs");
 var import_node_path7 = require("path");
 var SAFE_EXTENSION_MIME_MAP = {
   ".pdf": "application/pdf",
@@ -4391,7 +4437,7 @@ async function readJsonPayload(opts) {
   if (opts.body !== void 0 && opts.bodyFile !== void 0) {
     fail(EXIT.PARAMS, "Pass either --body or --body-file, not both");
   }
-  const raw = opts.body !== void 0 ? String(opts.body) : opts.bodyFile !== void 0 ? opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs9.readFileSync)(String(opts.bodyFile), "utf8") : fail(EXIT.PARAMS, "Provide JSON payload via --body or --body-file");
+  const raw = opts.body !== void 0 ? String(opts.body) : opts.bodyFile !== void 0 ? opts.bodyFile === "-" ? await readStdin() : readLocalTextFile(String(opts.bodyFile), "--body-file") : fail(EXIT.PARAMS, "Provide JSON payload via --body or --body-file");
   let parsed;
   try {
     parsed = JSON.parse(raw);
@@ -4586,7 +4632,7 @@ var EMAIL_MAILBOX_COMMANDS = [
     ],
     async run(opts) {
       const filePath = required(opts.file, "--file");
-      const contentBase64 = (0, import_node_fs9.readFileSync)(filePath).toString("base64");
+      const contentBase64 = readLocalBinaryFile(filePath, "--file").toString("base64");
       const filename = opts.filename ? String(opts.filename).trim() : (0, import_node_path7.basename)(filePath);
       emit(
         await apiRequest({
@@ -4838,7 +4884,6 @@ var EMAIL_MAILBOX_COMMANDS = [
 ];
 
 // src/creator-workflows.ts
-var import_node_fs10 = require("fs");
 var projectId = { flags: "--project-id <id>", description: "EasyKOL project ID (required)" };
 var projectScope = { flags: "--scope <scope>", description: "own (default) | workspace (active team administrators, shared summaries only)" };
 var taskId = { flags: "--task-id <id>", description: "ID returned when the task was created (required)" };
@@ -5010,7 +5055,7 @@ var CREATOR_WORKFLOW_COMMANDS = [
       }
       let columns;
       if (opts.columns !== void 0 || opts.columnsFile !== void 0) {
-        const raw = opts.columns !== void 0 ? String(opts.columns) : opts.columnsFile === "-" ? await readStdin() : (0, import_node_fs10.readFileSync)(String(opts.columnsFile), "utf8");
+        const raw = opts.columns !== void 0 ? String(opts.columns) : opts.columnsFile === "-" ? await readStdin() : readLocalTextFile(String(opts.columnsFile), "--columns-file");
         try {
           columns = JSON.parse(raw);
         } catch (err) {
@@ -5057,7 +5102,6 @@ var CREATOR_WORKFLOW_COMMANDS = [
 ];
 
 // src/social-data.ts
-var import_node_fs11 = require("fs");
 var SOCIAL_DATA_ROUTES = [
   // YouTube (5)
   { path: "youtube/resolve", targetField: "idOrName" },
@@ -5161,7 +5205,7 @@ var SOCIAL_DATA_COMMANDS = [
       if (opts.body !== void 0) {
         body2 = parseJsonObject(String(opts.body), "--body");
       } else if (opts.bodyFile !== void 0) {
-        const raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs11.readFileSync)(String(opts.bodyFile), "utf8");
+        const raw = opts.bodyFile === "-" ? await readStdin() : readLocalTextFile(String(opts.bodyFile), "--body-file");
         body2 = parseJsonObject(raw, "--body-file");
       }
       if (opts.target !== void 0) {
@@ -5233,7 +5277,7 @@ var SOCIAL_DATA_COMMANDS = [
 
 // src/x-search.ts
 var import_node_crypto8 = require("crypto");
-var import_node_fs12 = require("fs");
+var import_node_fs9 = require("fs");
 var import_node_path8 = require("path");
 function parseList(raw) {
   if (!raw) return void 0;
@@ -5253,7 +5297,7 @@ async function readOptionalJsonBody(opts) {
   let raw;
   if (opts.body !== void 0) raw = String(opts.body);
   else if (opts.bodyFile !== void 0) {
-    raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs12.readFileSync)(String(opts.bodyFile), "utf8");
+    raw = opts.bodyFile === "-" ? await readStdin() : readLocalTextFile(String(opts.bodyFile), "--body-file");
   }
   if (raw === void 0) return {};
   let parsed;
@@ -5526,7 +5570,7 @@ var X_SEARCH_COMMANDS = [
         if (!output.toLowerCase().endsWith(".csv")) {
           fail(EXIT.PARAMS, "--output must be a .csv file");
         }
-        if ((0, import_node_fs12.existsSync)(output)) {
+        if ((0, import_node_fs9.existsSync)(output)) {
           fail(EXIT.PARAMS, "The output file already exists");
         }
       }
@@ -5540,14 +5584,14 @@ var X_SEARCH_COMMANDS = [
         if (typeof data?.csv !== "string") {
           fail(EXIT.NETWORK, "The Reddit export endpoint did not return CSV content");
         }
-        (0, import_node_fs12.mkdirSync)((0, import_node_path8.dirname)(output), { recursive: true });
-        const tempDir = (0, import_node_fs12.mkdtempSync)((0, import_node_path8.join)((0, import_node_path8.dirname)(output), ".easykol-reddit-export-"));
+        (0, import_node_fs9.mkdirSync)((0, import_node_path8.dirname)(output), { recursive: true });
+        const tempDir = (0, import_node_fs9.mkdtempSync)((0, import_node_path8.join)((0, import_node_path8.dirname)(output), ".easykol-reddit-export-"));
         try {
           const temp = (0, import_node_path8.join)(tempDir, "export.csv");
-          (0, import_node_fs12.writeFileSync)(temp, data.csv, { encoding: "utf8", mode: 384 });
-          (0, import_node_fs12.linkSync)(temp, output);
+          (0, import_node_fs9.writeFileSync)(temp, data.csv, { encoding: "utf8", mode: 384 });
+          (0, import_node_fs9.linkSync)(temp, output);
         } finally {
-          (0, import_node_fs12.rmSync)(tempDir, { recursive: true, force: true });
+          (0, import_node_fs9.rmSync)(tempDir, { recursive: true, force: true });
         }
         emit({
           saved: true,
@@ -5574,6 +5618,15 @@ function num(v) {
   if (v === void 0) return void 0;
   const n = Number(v);
   return Number.isFinite(n) ? n : void 0;
+}
+function parseTimeoutSeconds(raw, defaultSec) {
+  if (raw === void 0) return defaultSec;
+  const trimmed = String(raw).trim();
+  const n = trimmed === "" ? Number.NaN : Number(trimmed);
+  if (!Number.isFinite(n) || n < 0 || n > 3600) {
+    fail(EXIT.PARAMS, "--timeout must be a number between 0 and 3600 seconds");
+  }
+  return n;
 }
 function creatorLookupLimit(value) {
   if (value === void 0) return void 0;
@@ -5710,12 +5763,21 @@ var API_COMMANDS = [
     ],
     async run(opts) {
       const seedProfileUrl = required(opts.url, "--url");
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 120);
+      let dedupDays = 3;
+      if (opts.dedupDays !== void 0) {
+        const parsedDedup = Number(String(opts.dedupDays).trim());
+        if (!Number.isInteger(parsedDedup) || parsedDedup < 0) {
+          fail(EXIT.PARAMS, "--dedup-days must be an integer >= 0");
+        }
+        dedupDays = parsedDedup;
+      }
       if (opts.hasVideoCart && (await readApiCapabilities())?.similarVideoCart !== true)
         fail(EXIT.PARAMS, "The current API does not advertise product-anchor filtering for similar search. No paid search was submitted.");
       const body2 = {
         seedProfileUrl,
         hasVideoCart: opts.hasVideoCart ? true : void 0,
-        dedupDays: num(opts.dedupDays) ?? 3,
+        dedupDays,
         regions: parseList2(opts.regions),
         languages: parseList2(opts.languages),
         minSubscribers: num(opts.minSubscribers),
@@ -5741,7 +5803,7 @@ var API_COMMANDS = [
       const resumeCmd = `similar-result --task-id ${task.taskId}`;
       process.stderr.write(`Similar search task ${task.taskId}; resume with ${resumeCmd}
 `);
-      const timeoutMs = (num(opts.timeout) ?? 120) * 1e3;
+      const timeoutMs = timeoutSec * 1e3;
       const done = await pollTask(`/similar/${task.taskId}`, 3e3, timeoutMs, void 0, resumeCmd);
       emit(done.result ?? done);
     }
@@ -5875,6 +5937,7 @@ var API_COMMANDS = [
       const ttUrls = parseList2(opts.ttUrls) ?? [];
       const ytbUrls = parseList2(opts.ytUrls) ?? [];
       const insUrls = parseList2(opts.insUrls) ?? [];
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 180);
       if (!ttUrls.length && !ytbUrls.length && !insUrls.length) {
         fail(EXIT.PARAMS, "At least one of --tt-urls / --yt-urls / --ins-urls is required");
       }
@@ -5892,7 +5955,7 @@ var API_COMMANDS = [
       const resumeCmd = `emails-result --task-id ${taskId2}`;
       process.stderr.write(`Bulk email extraction task ${taskId2}; resume with ${resumeCmd}
 `);
-      const timeoutMs = (num(opts.timeout) ?? 180) * 1e3;
+      const timeoutMs = timeoutSec * 1e3;
       const done = await pollTask(`/kol-emails/${taskId2}`, 4e3, timeoutMs, void 0, resumeCmd);
       emit(done);
     }
@@ -6045,6 +6108,7 @@ var API_COMMANDS = [
     ],
     async run(opts) {
       const url2 = required(opts.url, "--url");
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 120);
       const tier = opts.dataMultiplier ?? "2";
       if (tier !== "1" && tier !== "2" && tier !== "6") {
         fail(EXIT.PARAMS, "--data-multiplier must be 1, 2, or 6");
@@ -6066,7 +6130,7 @@ var API_COMMANDS = [
       }
       process.stderr.write(`Audience task ${task.taskId}; resume with audience-result --task-id ${task.taskId}
 `);
-      const timeoutMs = (num(opts.timeout) ?? 120) * 1e3;
+      const timeoutMs = timeoutSec * 1e3;
       const done = await pollTask(`/audience/${task.taskId}`, 5e3, timeoutMs);
       emit(done.result ?? done);
     }

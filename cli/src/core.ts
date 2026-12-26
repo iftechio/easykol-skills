@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.4'
+export const CLI_VERSION = '0.9.5'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -745,7 +745,7 @@ export function failHttp(base: string, r: RawResult): never {
     lower.includes('insufficient')
   ) {
     fail(EXIT.QUOTA, msg, {
-      url: `${base}/skills/dashboard#quota`,
+      url: `${base}/settings/quotaQuery`,
       hint: 'Insufficient quota — top up',
     })
   }
@@ -771,6 +771,63 @@ export function readStdin(): Promise<string> {
     process.stdin.on('data', (c) => (buf += c))
     process.stdin.on('end', () => resolve(buf))
   })
+}
+
+export function readLocalTextFile(
+  filePath: string,
+  flagName: string,
+  maxBytes = 10 * 1024 * 1024,
+): string {
+  let st
+  try {
+    st = statSync(filePath)
+  } catch (err: any) {
+    fail(
+      EXIT.PARAMS,
+      `Unable to read ${flagName}: ${err?.code === 'ENOENT' ? 'file not found' : 'file cannot be accessed'}`,
+    )
+  }
+  if (!st.isFile()) {
+    fail(EXIT.PARAMS, `${flagName} must point to a regular file`)
+  }
+  if (st.size > maxBytes) {
+    fail(EXIT.PARAMS, `${flagName} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`)
+  }
+  try {
+    return readFileSync(filePath, 'utf8')
+  } catch {
+    fail(EXIT.PARAMS, `Unable to read ${flagName}: file cannot be read`)
+  }
+}
+
+export function readLocalBinaryFile(
+  filePath: string,
+  flagName: string,
+  maxBytes = 25 * 1024 * 1024,
+): Buffer {
+  let st
+  try {
+    st = statSync(filePath)
+  } catch (err: any) {
+    fail(
+      EXIT.PARAMS,
+      `Unable to read ${flagName}: ${err?.code === 'ENOENT' ? 'file not found' : 'file cannot be accessed'}`,
+    )
+  }
+  if (!st.isFile()) {
+    fail(EXIT.PARAMS, `${flagName} must point to a regular file`)
+  }
+  if (st.size === 0) {
+    fail(EXIT.PARAMS, `${flagName} cannot be empty`)
+  }
+  if (st.size > maxBytes) {
+    fail(EXIT.PARAMS, `${flagName} exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`)
+  }
+  try {
+    return readFileSync(filePath)
+  } catch {
+    fail(EXIT.PARAMS, `Unable to read ${flagName}: file cannot be read`)
+  }
 }
 
 function searchSessionBudget(): number {

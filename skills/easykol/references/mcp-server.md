@@ -34,20 +34,20 @@ Two authentication modes are supported on the same `/mcp` endpoint:
   - `easykol://social-data/routes` — all 26 live 0-credit Social Data API routes across 8 platforms
   - `easykol://playbook/campaign-sop` — 2-pass discovery funnel, viral outlier vetting, 0.1-credit batch triage, and CPV pricing benchmark
 
-## Tool families exposed on `/mcp` (85 tools)
+## Tool families exposed on `/mcp` (99 tools)
 
 | Family | Representative MCP tools |
 |---|---|
 | Workspace, Quota & Budget | `list_workspaces`, `get_quota`, `start_budget`, `get_budget_status`, `topup_budget`, `close_budget` |
 | 8-Platform 0-Credit Social Data | `social_data_limits`, `query_social_data` (26 routes across YT/IG/TT/X/Threads/Reddit/FB/LinkedIn) |
 | Creator Discovery V2 & Lookalikes | `parse_creator_search`, `search_creators`, `get_search_task`, `continue_search_task`, `find_similar_creators`, `get_similar_result` |
-| X (Twitter) & Reddit Search | `x_search_pricing`, `search_x_creators`, `get_x_search_history`, `save_x_creators_to_project` |
-| Competitor Sponsorship Research | `plan_competitor_research`, `submit_competitor_research`, `get_competitor_research_report` |
-| Creator Profiles, Viral Outlier Posts, Video & Reports | `get_creator_profile`, `get_creator_recent_posts` (`outlierMultiple`, `compact`, `minOutlierMultiple`), `find_creators_by_email`, `bulk_extract_creator_emails`, `get_video_detail`, `create_audience_analysis`, `get_audience_report`, `create_fake_follower_check`, `get_fake_follower_report`, `list_tracked_videos` |
+| X (Twitter) & Reddit Search | `x_search_pricing`, `search_x_creators`, `get_x_search_result`, `get_x_search_history`, `x_search_reddit_page`, `x_search_reddit_export`, `save_x_creators_to_project` |
+| Competitor Sponsorship Research | `plan_competitor_research`, `submit_competitor_research`, `list_competitor_research_runs`, `get_competitor_research_report`, `get_competitor_research_items`, `get_competitor_research_creators`, `get_competitor_research_contacts`, `shortlist_competitor_creators` |
+| Creator Profiles, Viral Outlier Posts, Multimodal Video & Reports | `get_creator_profile`, `get_creator_recent_posts` (`outlierMultiple`, `compact`, `minOutlierMultiple`), `find_creators_by_email`, `bulk_extract_creator_emails`, `get_bulk_email_result`, `get_video_detail`, `analyze_video_content`, `get_video_analysis_report`, `create_audience_analysis`, `get_audience_report`, `create_fake_follower_check`, `get_fake_follower_report`, `list_tracked_videos` |
 | Batch Lite Audience, Comment Mining & TikTok Geo | `preview_lite_audience`, `submit_lite_audience_batch`, `list_lite_audience_batches`, `get_lite_audience_batch`, `precheck_video_comments`, `submit_video_comments_analysis`, `get_video_comments_task`, `get_latest_video_comments`, `get_tiktok_comment_country`, `unlock_tiktok_comment_country` |
 | Blocklists, Short Links, Brand Monitoring & TikTok Shop | `get_exclude_list_stats`, `preview_exclude_list`, `add_to_exclude_list`, `get_exclude_list_task`, `clear_exclude_list`, `list_short_links`, `create_short_link`, `update_short_link`, `get_short_link_stats`, `delete_short_link`, `list_brand_monitors`, `get_brand_monitor_report`, `get_tiktok_shop_hot_videos`, `get_tiktok_shop_hot_products` |
 | Favorites, Sharing & Custom Export | `list_favorite_projects`, `create_favorite_project`, `rename_favorite_project`, `delete_favorite_project`, `list_project_favorites`, `modify_project_favorites`, `set_project_share`, `list_export_columns`, `export_project_favorites`, `get_project_export_status` |
-| Outreach Mailbox & AI Email | `mail_list_senders`, `mail_check_pre_send`, `mail_generate_ai_draft`, `mail_analyze_conversation`, `mail_negotiate_reply`, `mail_list_templates`, `mail_list_inbox_messages`, `mail_read_inbox_message`, `mail_list_inbox_threads`, `mail_read_inbox_thread`, `mail_trigger_inbox_sync`, `mail_list_drafts`, `mail_save_draft`, `mail_delete_draft`, `mail_upload_attachment`, `mail_send_single`, `mail_send_bulk_batch`, `mail_cancel_plan`, `mail_list_stages`, `mail_set_conversation_stage` |
+| Outreach Mailbox & AI Email | `mail_list_senders`, `mail_check_pre_send`, `mail_generate_ai_draft`, `mail_analyze_conversation`, `mail_negotiate_reply`, `mail_list_templates`, `mail_list_inbox_messages`, `mail_read_inbox_message`, `mail_list_inbox_threads`, `mail_read_inbox_thread`, `mail_trigger_inbox_sync`, `mail_list_drafts`, `mail_save_draft`, `mail_delete_draft`, `mail_upload_attachment`, `mail_send_single`, `mail_send_bulk_batch`, `mail_get_batch_receipt`, `mail_get_batch_stats`, `mail_list_plans`, `mail_cancel_plan`, `mail_list_stages`, `mail_set_conversation_stage` |
 
 ## Budget & safety rules on `/mcp`
 

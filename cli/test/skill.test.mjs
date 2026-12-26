@@ -475,3 +475,80 @@ test('v0.9.4 schema --compact/--filter, self-healing error hints, Reddit page/ex
   const emRes = JSON.parse((await run(['emails-result', '--task-id', 'em_task_1'])).stdout).data
   assert.equal(emRes.downloadUrl, 'https://r2.example.com/emails.xlsx')
 })
+
+test('v0.9.5 local file bounds, strict --timeout validation, and canonical quota top-up URL', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-skill-v095-'))
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json')
+    if (req.url?.startsWith('/external/v1/kol')) {
+      res.statusCode = 402
+      res.end(JSON.stringify({ message: 'AI credits exhausted' }))
+      return
+    }
+    res.end(JSON.stringify({ data: { ok: true } }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: base, apiKey: 'fixture', email: 'caller@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({
+    budgetId: 'bgt_local_v095',
+    mode: 'local',
+    status: 'ACTIVE',
+    label: null,
+    maxPoints: 10,
+    spentPoints: 0,
+    reservedPoints: 0,
+    remainingPoints: 10,
+  }))
+  const entry = process.env.EASYKOL_TEST_ENTRY
+    || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const env = { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: base }
+  const runSync = (args) => spawnSync(process.execPath, [entry, ...args], { env, encoding: 'utf8' })
+
+  // 1. Missing/directory/empty local files fail cleanly with EXIT.PARAMS (6) without leaking stack traces
+  const missingPath = join(dir, 'does-not-exist.json')
+  for (const args of [
+    ['email-draft-save', '--body-file', missingPath],
+    ['x-search', '--body-file', missingPath],
+    ['social-data', '--endpoint', 'x/user', '--body-file', missingPath],
+    ['favorites-export', '--project-id', 'p1', '--days', '7', '--columns-file', missingPath],
+    ['email-attachment-upload', '--file', missingPath],
+    ['email-attachment-upload', '--file', dir],
+  ]) {
+    const out = runSync(args)
+    assert.equal(out.status, 6, `Expected exit 6 for ${args.join(' ')}, got ${out.status}: ${out.stderr}`)
+    assert.equal(JSON.parse(out.stdout).status, 'error')
+  }
+
+  const emptyAttachment = join(dir, 'empty.pdf')
+  writeFileSync(emptyAttachment, '')
+  const emptyRes = runSync(['email-attachment-upload', '--file', emptyAttachment])
+  assert.equal(emptyRes.status, 6)
+  assert.match(JSON.parse(emptyRes.stdout).error.message, /cannot be empty/)
+
+  // 2. Invalid --timeout and --dedup-days fail cleanly with EXIT.PARAMS (6) before network submission
+  for (const args of [
+    ['similar', '--url', 'https://www.tiktok.com/@seed', '--timeout', 'abc'],
+    ['similar', '--url', 'https://www.tiktok.com/@seed', '--timeout', '-5'],
+    ['similar', '--url', 'https://www.tiktok.com/@seed', '--dedup-days', '-1'],
+    ['emails', '--tt-urls', 'https://www.tiktok.com/@seed', '--timeout', 'notanumber'],
+    ['audience', '--url', 'https://www.tiktok.com/@seed', '--timeout', '-10'],
+  ]) {
+    const out = runSync(args)
+    assert.equal(out.status, 6, `Expected exit 6 for ${args.join(' ')}, got ${out.status}`)
+  }
+
+  // 3. Quota exhausted HTTP 402 points to canonical /settings/quotaQuery URL with EXIT.QUOTA (3)
+  const quotaErr = await new Promise((resolve) => {
+    execFile(process.execPath, [entry, 'kol', '--url', 'https://www.tiktok.com/@seed'], { env }, (err, stdout) => {
+      resolve({ code: err?.code, stdout })
+    })
+  })
+  assert.equal(quotaErr.code, 3)
+  assert.equal(JSON.parse(quotaErr.stdout).action.url, `${base}/settings/quotaQuery`)
+})

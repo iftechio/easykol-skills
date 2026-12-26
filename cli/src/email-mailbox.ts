@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 
 const SAFE_EXTENSION_MIME_MAP: Record<string, string> = {
@@ -24,7 +23,7 @@ function inferSafeAttachmentMime(filename: string): string {
   return SAFE_EXTENSION_MIME_MAP[ext] ?? 'application/octet-stream'
 }
 import type { CommandDef } from './commands'
-import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
+import { apiRequest, emit, EXIT, fail, readLocalBinaryFile, readLocalTextFile, readStdin, required } from './core'
 
 async function readJsonPayload(opts: Record<string, any>): Promise<Record<string, unknown>> {
   if (opts.body !== undefined && opts.bodyFile !== undefined) {
@@ -36,7 +35,7 @@ async function readJsonPayload(opts: Record<string, any>): Promise<Record<string
       : opts.bodyFile !== undefined
         ? opts.bodyFile === '-'
           ? await readStdin()
-          : readFileSync(String(opts.bodyFile), 'utf8')
+          : readLocalTextFile(String(opts.bodyFile), '--body-file')
         : fail(EXIT.PARAMS, 'Provide JSON payload via --body or --body-file')
   let parsed: unknown
   try {
@@ -238,7 +237,7 @@ export const EMAIL_MAILBOX_COMMANDS: CommandDef[] = [
     ],
     async run(opts) {
       const filePath = required<string>(opts.file, '--file')
-      const contentBase64 = readFileSync(filePath).toString('base64')
+      const contentBase64 = readLocalBinaryFile(filePath, '--file').toString('base64')
       const filename = opts.filename ? String(opts.filename).trim() : basename(filePath)
       emit(
         await apiRequest({

@@ -64,6 +64,16 @@ function num(v?: string): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+function parseTimeoutSeconds(raw: string | undefined, defaultSec: number): number {
+  if (raw === undefined) return defaultSec
+  const trimmed = String(raw).trim()
+  const n = trimmed === '' ? Number.NaN : Number(trimmed)
+  if (!Number.isFinite(n) || n < 0 || n > 3600) {
+    fail(EXIT.PARAMS, '--timeout must be a number between 0 and 3600 seconds')
+  }
+  return n
+}
+
 function creatorLookupLimit(value?: string): number | undefined {
   if (value === undefined) return undefined
   const limit = Number(value)
@@ -225,12 +235,21 @@ export const API_COMMANDS: CommandDef[] = [
     ],
     async run(opts) {
       const seedProfileUrl = required<string>(opts.url, '--url')
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 120)
+      let dedupDays = 3
+      if (opts.dedupDays !== undefined) {
+        const parsedDedup = Number(String(opts.dedupDays).trim())
+        if (!Number.isInteger(parsedDedup) || parsedDedup < 0) {
+          fail(EXIT.PARAMS, '--dedup-days must be an integer >= 0')
+        }
+        dedupDays = parsedDedup
+      }
       if (opts.hasVideoCart && (await readApiCapabilities())?.similarVideoCart !== true)
         fail(EXIT.PARAMS, 'The current API does not advertise product-anchor filtering for similar search. No paid search was submitted.')
       const body: Record<string, unknown> = {
         seedProfileUrl,
         hasVideoCart: opts.hasVideoCart ? true : undefined,
-        dedupDays: num(opts.dedupDays) ?? 3,
+        dedupDays,
         regions: parseList(opts.regions),
         languages: parseList(opts.languages),
         minSubscribers: num(opts.minSubscribers),
@@ -255,7 +274,7 @@ export const API_COMMANDS: CommandDef[] = [
       }
       const resumeCmd = `similar-result --task-id ${task.taskId}`
       process.stderr.write(`Similar search task ${task.taskId}; resume with ${resumeCmd}\n`)
-      const timeoutMs = (num(opts.timeout) ?? 120) * 1000
+      const timeoutMs = timeoutSec * 1000
       const done = await pollTask(`/similar/${task.taskId}`, 3000, timeoutMs, undefined, resumeCmd)
       emit(done.result ?? done)
     },
@@ -389,6 +408,7 @@ export const API_COMMANDS: CommandDef[] = [
       const ttUrls = parseList(opts.ttUrls) ?? []
       const ytbUrls = parseList(opts.ytUrls) ?? []
       const insUrls = parseList(opts.insUrls) ?? []
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 180)
       if (!ttUrls.length && !ytbUrls.length && !insUrls.length) {
         fail(EXIT.PARAMS, 'At least one of --tt-urls / --yt-urls / --ins-urls is required')
       }
@@ -405,7 +425,7 @@ export const API_COMMANDS: CommandDef[] = [
       }
       const resumeCmd = `emails-result --task-id ${taskId}`
       process.stderr.write(`Bulk email extraction task ${taskId}; resume with ${resumeCmd}\n`)
-      const timeoutMs = (num(opts.timeout) ?? 180) * 1000
+      const timeoutMs = timeoutSec * 1000
       const done = await pollTask(`/kol-emails/${taskId}`, 4000, timeoutMs, undefined, resumeCmd)
       emit(done)
     },
@@ -557,6 +577,7 @@ export const API_COMMANDS: CommandDef[] = [
     ],
     async run(opts) {
       const url = required<string>(opts.url, '--url')
+      const timeoutSec = parseTimeoutSeconds(opts.timeout, 120)
       const tier = opts.dataMultiplier ?? '2'
       if (tier !== '1' && tier !== '2' && tier !== '6') {
         fail(EXIT.PARAMS, '--data-multiplier must be 1, 2, or 6')
@@ -580,7 +601,7 @@ export const API_COMMANDS: CommandDef[] = [
         return
       }
       process.stderr.write(`Audience task ${task.taskId}; resume with audience-result --task-id ${task.taskId}\n`)
-      const timeoutMs = (num(opts.timeout) ?? 120) * 1000
+      const timeoutMs = timeoutSec * 1000
       const done = await pollTask(`/audience/${task.taskId}`, 5000, timeoutMs)
       emit(done.result ?? done)
     },

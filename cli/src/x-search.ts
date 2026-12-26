@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { CommandDef } from './commands'
-import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
+import { apiRequest, emit, EXIT, fail, readLocalTextFile, readStdin, required } from './core'
 
 function parseList(raw?: string): string[] | undefined {
   if (!raw) return undefined
@@ -27,7 +27,7 @@ async function readOptionalJsonBody(opts: Record<string, any>): Promise<Record<s
   let raw: string | undefined
   if (opts.body !== undefined) raw = String(opts.body)
   else if (opts.bodyFile !== undefined) {
-    raw = opts.bodyFile === '-' ? await readStdin() : readFileSync(String(opts.bodyFile), 'utf8')
+    raw = opts.bodyFile === '-' ? await readStdin() : readLocalTextFile(String(opts.bodyFile), '--body-file')
   }
   if (raw === undefined) return {}
   let parsed: unknown

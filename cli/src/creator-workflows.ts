@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs'
 import type { CommandDef, OptionDef } from './commands'
-import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
+import { apiRequest, emit, EXIT, fail, readLocalTextFile, readStdin, required } from './core'
 
 const projectId = { flags: '--project-id <id>', description: 'EasyKOL project ID (required)' }
 const projectScope = { flags: '--scope <scope>', description: 'own (default) | workspace (active team administrators, shared summaries only)' }
@@ -174,7 +173,7 @@ export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
           ? String(opts.columns)
           : opts.columnsFile === '-'
             ? await readStdin()
-            : readFileSync(String(opts.columnsFile), 'utf8')
+            : readLocalTextFile(String(opts.columnsFile), '--columns-file')
         try {
           columns = JSON.parse(raw)
         } catch (err: any) {

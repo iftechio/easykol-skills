@@ -7,7 +7,7 @@ account's API key and bound email. Paths without a version prefix below use
 ## Hosted Remote MCP Server (OAuth 2.1)
 
 Connect Streamable HTTP MCP clients directly to `https://app.easykol.com/mcp`
-(85 tools with behavior `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0
+(99 tools with behavior `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0
 batch support, covering `list_workspaces`, quota/budget, 8-platform social data,
 V2 discovery, X/Reddit search, competitor research, viral outlier posts, batch Lite
 Audience triage, video comment mining, exclusion blocklists, UTM short links, brand

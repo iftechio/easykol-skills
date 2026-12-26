@@ -5,14 +5,14 @@
     "url": "https://easykol.com/skills"
   },
   "metadata": {
-    "version": "0.9.4",
+    "version": "0.9.5",
     "pluginRoot": "./plugins",
     "description": "EasyKOL creator marketing, discovery, X/Twitter search, 8-platform free social data API, Remote MCP, and full mailbox outreach skill"
   },
   "plugins": [
     {
       "name": "easykol",
-      "version": "0.9.4",
+      "version": "0.9.5",
       "source": "./plugins/easykol"
     }
   ]

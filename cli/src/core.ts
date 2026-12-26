@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.1'
+export const CLI_VERSION = '0.9.2'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -396,7 +396,7 @@ export function estimateBillablePoints(opts: CallOptions): number {
   }
   if (path === '/creators/recent-posts') return 0.1
   if (path === '/creators/by-email') {
-    const limit = Math.max(1, Math.min(20, Math.floor(Number(body.limit ?? 20)) || 20))
+    const limit = Math.max(1, Math.min(60, Math.floor(Number(body.limit ?? 20)) || 20))
     return Math.round(limit * 100) / 1000
   }
   if (path === '/kol-emails') {

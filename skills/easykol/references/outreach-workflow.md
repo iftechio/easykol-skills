@@ -2,9 +2,13 @@
 
 See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
 
-Use the [email API workflow](email.md) for API-backed work and the
-[email web workflow](email-web.md) for bulk sending, reporting, inbox,
-and other web-only actions. Prefer the requested route when supported. Confirm
+Use the [email API workflow](email.md) for API-backed templates, follow-up
+sequences, single sends, bulk batch sends (`email-batch-*`), send-plan
+tracking/cancellation (`email-plans-*`), synced inbox/threads (`email-inbox-*`),
+saved drafts, attachments, and conversation stages, and use the
+[email web workflow](email-web.md) for OAuth/SMTP mailbox connection binding,
+spreadsheet UI paste/import, or user-requested browser actions. Prefer the
+requested route when supported. Confirm
 the intended account before switching between API and browser, and never change
 to a different sender or enterprise to work around missing permission.
 

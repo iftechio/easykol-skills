@@ -75,12 +75,23 @@ a refund is final only when settlement.pending=false.
 | `creator-recent-posts` | 0.1 AI credits per successful query | An empty result for a stored profile counts as successful. Failed queries do not charge. |
 | `tiktok-cart` | 0.1 AI credits per successful query | Uses the same billing as recent posts. Failed queries do not charge. |
 | `fake-followers` | 2 AI credits per new standalone sample report | Eligible reuse and `fake-followers-result` are free. |
-| `favorites-*` | 0 | Project favorites, sharing and standard favorites Excel export. |
-| `creators-by-email` | 0.1 AI credits per returned creator | Zero matches are free. Default cap of 20 creators costs at most 2 points. |
+| `favorites-*` | 0 | Project favorites (incl. `TWITTER`), sharing, `favorites-export-columns`, and custom-column favorites Excel export. |
+| `creators-by-email` | 0.1 AI credits per returned creator | Zero matches are free. Default `--limit 20` caps at 2 points (max `--limit 60` caps at 6 points). |
 | `video` | 0.1 AI credits per 5 successful video data queries | 50 successful queries total 1 AI credit. Web video refresh and AI content analysis have separate billing. |
+| `tracked-videos` / `tracked-video-trends` | free (0 AI credits) | Read already-tracked campaign placement videos and historical trend snapshots. |
 | `similar` | **1 AI credit per call** | Same rate regardless of returned result count |
 | `emails` | **0.1 AI credits per 5 URLs** | Rounded up. 1 URL costs 0.1 AI credits and 6 URLs cost 0.2 AI credits. |
-| [Lite Audience for TikTok, Instagram and YouTube](lite-audience.md) | **0.1 AI credits per successful uncached creator when billing is enabled** | Verify live pricing before submitting. Ten successful uncached creators cost 1 credit. Cached and failed items are free. |
+| `lite-audience-preview` / `lite-audience-list` / `lite-audience-get` / `lite-audience-export` | free (0 AI credits) | Preview & quote up to 100 mixed YT/TT/IG profiles, read batch results, or export Excel ([Lite Audience](lite-audience.md)). |
+| `lite-audience-submit` | **0.1 AI credits per successful uncached creator** | Verify live pricing via `lite-audience-preview` first. Ten successful uncached creators cost 1 credit; cache hits and failed items are free. |
+| `video-comments-precheck` / `video-comments-get` / `video-comments-latest` / `video-comments-export` | free (0 AI credits) | Pre-check comment scraping price, poll task status, read latest completed report, or download comments Excel. |
+| `video-comments-submit` | **1.0 fetch + 1.0 AI insight = 2.0 AI credits** | Fetch fee is waived (`1.0` total) when reusing a recent comment snapshot; failed tasks refund to `0`. |
+| `tiktok-comment-country` | free (0 AI credits) | Read unlocked TikTok commenter country distribution. |
+| `tiktok-comment-country-unlock` | **1.0 AI credit per 100 commenters** | Unlocks `--batches` (`1–5`, 100 commenters per batch). |
+| `exclude-list-stats` / `exclude-list-preview` / `exclude-list-task` / `exclude-list-clear` | free (0 AI credits) | Read, preview, poll, or clear account/team creator exclusion blocklists. |
+| `exclude-list-add` | **0 AI credits for local/inventory URLs** (`0.1` per live-crawled shortlink row) | Check `exclude-list-preview` first; standard inventory/profile URLs add for free. |
+| `short-links-list` / `short-link-create` / `short-link-update` / `short-link-stats` / `short-link-delete` | free (0 AI credits) | Create, update, inspect 30-day UV/PV click trends, or delete UTM campaign tracking short links. |
+| `brand-monitors-list` / `brand-monitor-report` / `brand-monitor-export` | free (0 AI credits) | List owned brand monitoring projects, read up to 31-day mention reports, or export mentions CSV/XLSX. |
+| `tiktok-shop-hot-videos` / `tiktok-shop-hot-products` | free (0 AI credits) | Read trending TikTok Shop commerce videos and 28-day GMV/sales product catalogs. |
 | `audience` | **1 / 2 / 6 AI credits** | The default is 2×. A free quota read verifies deployment support for 1× or 6× before submission. Recent results at the same or a higher tier can be reused for free. |
 | `audience-result` | 0 | Read an existing audience task by ID |
 

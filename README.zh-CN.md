@@ -70,7 +70,7 @@
 
 - **精细化筛选**：支持平台、地区（含排除地区 `--excluded-regions`）、语言、粉丝区间、均播/中位数播放或点赞、近期活跃天数、内容分类（一级/二级类目）、内容风格与场景标签、出镜/不出镜（`--faceless`）、配音与人设属性（`--voice-over`、`--is-couple`、`--has-kids`、`--has-pets`、`--is-vertical`、`--is-lifestyle-mix`）、有联系方式、TikTok Shop 橱窗、TikTok 视频挂车锚点（`--has-video-cart`）、Instagram 亚马逊联盟标识及排除词。
 - **X (Twitter) 与 Reddit 搜达人 API**：通过 `x-search-pricing`、`x-search`、`x-search-result`、`x-search-history`、`x-search-project-status`、`x-search-favorite` 直接检索 X / Reddit 达人并收藏到项目（详见 [X 搜达人 API 文档](skills/easykol/references/x-search.md)），支持 `favorites-list --platform TWITTER`。
-- **Hosted Remote MCP Server（OAuth 2.1）**：支持在 Claude、Cursor、Codex、VS Code 等客户端零安装直连 **`https://app.easykol.com/mcp`**（暴露 81 个带安全 `annotations` 的工具与 4 个 0 积分 MCP `resources`，支持 JSON-RPC 2.0 批量请求、RFC 9728/8414/7591 自动发现 + PKCE `S256` 一键授权或 API Key，并内置 `.mcp.json`、`.cursor-plugin/`、`.codex-plugin/` 与 `.claude-plugin/` 多端清单，详见 [Remote MCP 接入文档](skills/easykol/references/mcp-server.md)）。
+- **Hosted Remote MCP Server（OAuth 2.1）**：支持在 Claude、Cursor、Codex、VS Code 等客户端零安装直连 **`https://app.easykol.com/mcp`**（暴露 85 个带安全 `annotations` 的工具与 4 个 0 积分 MCP `resources`，支持 JSON-RPC 2.0 批量请求、RFC 9728/8414/7591/7009 自动发现 + PKCE `S256` 一键授权或 API Key，并内置 `.mcp.json`、`.cursor-plugin/`、`.codex-plugin/` 与 `.claude-plugin/` 多端清单，详见 [Remote MCP 接入文档](skills/easykol/references/mcp-server.md)）。
 - **爆款异常值识别、批量轻度受众与全链路运营 API**：`creator-recent-posts` 支持返回 `medianViewBaseline` 与单帖爆款倍数 `outlierMultiple`（支持 `--compact` 省 Token 与 `--min-outlier 2.5` 只看爆款），支持 0.1 积分/人的 100 人跨平台批量超轻度受众初筛（`lite-audience-*`）、视频评论痛点挖掘与 TikTok 评论者国家分布（`video-comments-*`、`tiktok-comment-country*`）、账号/团队去重黑名单（`exclude-list-*`）、UTM 转化追踪短链（`short-link*`）、品牌舆情报告读取（`brand-monitor*`）及 TikTok Shop 热销商品/带货视频榜（`tiktok-shop-hot-*`）。
 - **同一需求跨轮去重与自动补人**：自动维护 `searchRoundId`，同一需求换关键词、标签、模式或补充方向时自动排除已交付账号；配合 `--target` 与 `--max-batches` 先免费读完已有分页，人数不足时按预算逐批补足，绝不放宽硬条件。
 - **相似达人推荐（Lookalike）**：提供任意对标达人主页链接，通过 `similar` 异步挖掘同类型相似创作者。
@@ -95,7 +95,7 @@
 - **8 平台 0 积分社媒基础数据 API**：通过 `social-data-limits` / `social-data` 实时查询 **YouTube、Instagram、TikTok、X（`x/user`、`x/tweets`）、Threads、Reddit、Facebook、LinkedIn** 公开主页、Bio 联系方式与近期公开作品，**全程 0 AI 积分**（详见 [8 平台免费社媒数据文档](skills/easykol/references/social-data.md)）。
 - **作品证据驱动的推荐审查**：要求 Agent 基于 EasyKOL 返回的真实作品与数据给出判断，明确区分“已证实匹配”“证据不足待核”和“未验证条件”，杜绝空口编造。
 - **受众画像与假粉检测**：查看受众年龄分布（18 岁以下 / 18–25 / 25–45 / 45+）、性别比例、核心受众国家（含 T1/T2/T3 分级）与疑似假粉率；支持 **1× / 2× / 6×** 三档采样规模、30 天同档或更高档报告免费复用、独立假粉报告以及异步任务断点查询。
-- 用 Skill 的 [超轻度受众分析入口](skills/easykol/references/lite-audience.md) 批量初筛 **TikTok、Instagram、YouTube** 达人的受众地区、目标市场占比和风险。单批最多 100 位，可混合平台，结果可导出 Excel。
+- **超轻度受众批量初筛（`0.1` 积分/人）**：通过 `lite-audience-*`（详见 [超轻度受众分析文档](skills/easykol/references/lite-audience.md)）批量初筛最多 100 位 **TikTok、Instagram、YouTube** 混合平台达人的受众地区、目标市场占比和风险，支持免费导出 Excel。
 - **TikTok 视频挂车核验**：针对单个 TikTok 达人核查近期库存作品是否存在明确商品锚点（`tiktok-cart`）。
 
 ### 4. 联系方式获取与批量提邮箱
@@ -169,20 +169,21 @@
 
 | 功能模块 | YouTube | TikTok | Instagram | X (Twitter) | Threads / Reddit / Facebook / LinkedIn |
 |----------|:-------:|:------:|:---------:|:-----------:|:--------------------------------------:|
-| 智能搜索 V2（`fast` / `standard` / `beta` / `tag` / `keyword`） | ✅ | ✅ | ✅ | 网页端（X 智能搜索） | — |
+| 智能搜索 V2（`fast` / `standard` / `beta` / `tag` / `keyword`） | ✅ | ✅ | ✅ | — | — |
+| X & Reddit 搜达人 API（`x-search*`） | — | — | — | ✅ | Reddit |
 | 按竞品反查合作达人（`competitor-research-*`） | ✅ | ✅ | ✅ | — | — |
 | 8 平台 0 积分免费社媒基础数据（`social-data`） | ✅（5 接口） | ✅（4 接口） | ✅（3 接口） | ✅（`x/user`、`x/tweets`） | ✅（各 3 接口） |
 | 相似达人推荐（`similar`） | ✅ | ✅ | ✅ | — | — |
 | 原生爬虫合辑 | 关键词 | 关键词、标签、BGM、关注、粉丝 | 关键词、标签、关注、粉丝、被标记、推荐列表 | — | — |
 | 标签裂变 & 后台全量抓取 | 关键词全量 | ✅ | ✅ | — | — |
 | 达人档案 & 近期库存作品（`kol` / `creator-recent-posts`） | ✅ | ✅ | ✅ | 基础 `kol` | — |
-| 受众画像 & 假粉分析 | ✅ | ✅ | ✅ *（假粉样本有限）* | — | — |
-| [超轻度受众分析](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
-| TikTok Shop & 视频挂车锚点核验 | — | ✅ | — | — | — |
-| 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | — | — |
+| 受众画像、假粉分析 & 视频评论痛点挖掘 | ✅ | ✅ | ✅ *（假粉样本有限）* | — | — |
+| [超轻度受众批量初筛（`lite-audience-*`）](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
+| TikTok Shop 热榜 & 视频挂车锚点核验 | — | ✅ | — | — | — |
+| 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | 邮箱反查（`creators-by-email`） | — |
 | 视频 / 帖子数据查询（`video`） | ✅ | ✅ | ✅ | — | Facebook / Threads |
 | 已跟踪投放视频 & 历史趋势（`tracked-videos*`） | ✅ | ✅ | ✅ | — | — |
-| 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | 网页端收藏 | — |
+| 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | ✅ 收藏夹 API 与网页端 | — |
 
 各平台字段差异与核验边界详见 [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md)。
 
@@ -252,7 +253,7 @@ claude plugin install easykol@easykol
 > **安全提醒**：切勿将真实 API Key 写在命令行参数、共享提示词、日志或代码仓库中。API 认证使用请求头 `ek-api-key` 与 `ek-api-email`。
 
 - **飞书多维表格自动化**：支持专用浏览器设备授权流程（`scripts/feishu-workflow.cjs`），首次配置无需向对话粘贴通用 API Key。
-- **纯网页端邮件操作**（如批量群发、收件箱、邮箱 OAuth 授权）：直接使用你已登录的 EasyKOL 浏览器会话，单独使用时无需配置 API Key。
+- **浏览器发件箱绑定与可选网页端工作流**（如邮箱 OAuth/SMTP 授权绑定、网页表格粘贴导入）：直接使用你已登录的 EasyKOL 浏览器会话，单独使用时无需配置 API Key。
 
 仓库内的 [`cli/`](cli/) 目录仍保留为可选的独立命令行工具，Skill 本身不安装也不依赖它。npm 版本可能滞后于本仓库，日常在 Agent 中请始终使用 Skill 自带脚本。
 
@@ -306,7 +307,7 @@ easykol-skills/
 │   │   ├── feishu-workflow.cjs          # 飞书多维表格自动回填配置脚本
 │   │   ├── feishu-easykol-auth.cjs      # 飞书场景专用 EasyKOL 设备授权脚本
 │   │   └── verify-post-citations.cjs    # 达人作品证据引用校验脚本
-│   └── references/                      # 16 份按需加载的领域参考文档
+│   └── references/                      # 25 份按需加载的领域参考文档
 │       ├── search-modes.md              # V2 搜索模式、搜索轮次去重与断点恢复
 │       ├── search-filters.md            # 各平台搜索与导出筛选参数说明
 │       ├── pro-pagination.md            # 免费分页读取与串行续批规则

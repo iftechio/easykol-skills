@@ -18,7 +18,11 @@ profile URL.
 | `creators-by-email` | ✓ | ✓ | ✓ | ✓ |
 | `emails` (bulk extraction) | ✓ | ✓ | ✓ | — |
 | `audience` and `fake-followers` | ✓ | ✓ | ✓ | — |
-| [Lite Audience screening](lite-audience.md) on the website | ✓ | ✓ | ✓ | — |
+| `lite-audience-*` ([Lite Audience batch screening](lite-audience.md)) | ✓ | ✓ | ✓ | — |
+| `video-comments-*` (comment scraping, AI pain-points & Excel export) | ✓ | ✓ | ✓ | — |
+| `tiktok-comment-country*` (commenter country distribution) | — | ✓ | — | — |
+| `tiktok-shop-hot-*` (trending TikTok Shop videos & products) | — | ✓ | — | — |
+| `exclude-list-*` (account/team creator blocklist) | ✓ | ✓ | ✓ | — |
 | API favorites list, sharing and custom-column Excel export | ✓ | ✓ | ✓ | ✓ |
 | `tiktok-cart` | — | ✓ | — | — |
 | `video` | ✓ | ✓ | ✓ (posts/reels) | — |
@@ -62,7 +66,8 @@ See [8-platform 0-credit Social Data API](social-data.md) for flags, limits, and
 
 For X, provide a complete `https://x.com/…` or `https://twitter.com/…` profile
 URL to `kol`. Use the basic profile fields that are returned and leave missing
-metrics unknown. Use X Smart Search for X post-view filters and result evidence.
+metrics unknown. Use `x-search` ([X and Reddit creator search API](x-search.md))
+or X Smart Search on the website for X post-view filters and result evidence.
 
 ### `audience` result fields
 

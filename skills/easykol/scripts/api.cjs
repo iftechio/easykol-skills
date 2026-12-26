@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.1";
+var CLI_VERSION = "0.9.2";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -256,7 +256,7 @@ function estimateBillablePoints(opts) {
   }
   if (path2 === "/creators/recent-posts") return 0.1;
   if (path2 === "/creators/by-email") {
-    const limit = Math.max(1, Math.min(20, Math.floor(Number(body2.limit ?? 20)) || 20));
+    const limit = Math.max(1, Math.min(60, Math.floor(Number(body2.limit ?? 20)) || 20));
     return Math.round(limit * 100) / 1e3;
   }
   if (path2 === "/kol-emails") {
@@ -5686,8 +5686,8 @@ var API_COMMANDS = [
   },
   {
     name: "creators-by-email",
-    summary: "Find stored YouTube, TikTok and Instagram creators matching one complete contact email",
-    billing: "0.1 AI credits per returned creator; no match is free; default cap 2 points",
+    summary: "Find stored YouTube, TikTok, Instagram and X (Twitter) creators matching one complete contact email",
+    billing: "0.1 AI credits per returned creator; no match is free; default cap 2 points (max 6 points at --limit 60)",
     options: [
       { flags: "--email <email>", description: "exact contact email to match" },
       { flags: "--email-stdin", description: "read the email to match from stdin" },
@@ -6032,18 +6032,12 @@ function describe2(cmd) {
 }
 
 // src/skill.ts
-var commands2 = API_COMMANDS.map((command2) => command2.name === "auth" ? { ...command2, options: command2.options.filter((o) => !o.flags.startsWith("--key ")) } : command2);
-async function main() {
-  const [name, ...args] = process.argv.slice(2);
-  if (name === "--version") return void process.stdout.write(`${CLI_VERSION}
-`);
-  if (!name || name === "--help" || name === "schema") {
-    const found = args[0] && args[0] !== "--all" ? commands2.find((c) => c.name === args[0]) : void 0;
-    if (args[0] && args[0] !== "--all" && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`);
-    return emit(found ? describe2(found) : { commands: commands2.map(describe2) });
-  }
-  if (name === "exit-codes") return emit(EXIT);
-  if (name === "doctor") {
+var doctorCommand = {
+  name: "doctor",
+  summary: "Check Skill runtime, config and API connectivity",
+  billing: "free",
+  options: [],
+  async run() {
     const cfg = loadConfig();
     const apiBase = currentApiBase(cfg);
     let reachable = false;
@@ -6051,7 +6045,7 @@ async function main() {
       reachable = (await fetch(apiBase, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(1e4) })).status < 500;
     } catch {
     }
-    return emit({
+    emit({
       runtime: "skill",
       node: process.version,
       nodeOk: Number(process.versions.node.split(".")[0]) > 18 || Number(process.versions.node.split(".")[0]) === 18 && Number(process.versions.node.split(".")[1]) >= 3,
@@ -6062,6 +6056,21 @@ async function main() {
       reachable
     });
   }
+};
+var commands2 = [
+  doctorCommand,
+  ...API_COMMANDS.map((command2) => command2.name === "auth" ? { ...command2, options: command2.options.filter((o) => !o.flags.startsWith("--key ")) } : command2)
+];
+async function main() {
+  const [name, ...args] = process.argv.slice(2);
+  if (name === "--version") return void process.stdout.write(`${CLI_VERSION}
+`);
+  if (!name || name === "--help" || name === "schema") {
+    const found = args[0] && args[0] !== "--all" ? commands2.find((c) => c.name === args[0]) : void 0;
+    if (args[0] && args[0] !== "--all" && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`);
+    return emit(found ? describe2(found) : { commands: commands2.map(describe2) });
+  }
+  if (name === "exit-codes") return emit(EXIT);
   const command2 = commands2.find((c) => c.name === name);
   if (!command2) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`);
   if (args.includes("--help")) return emit(describe2(command2));
@@ -6080,7 +6089,7 @@ async function main() {
   const opts = {};
   for (const [key2, value] of Object.entries(values)) {
     const positive = key2.startsWith("no-") ? key2.slice(3) : key2;
-    opts[positive.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = key2.startsWith("no-") ? !value : value;
+    opts[positive.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())] = key2.startsWith("no-") ? !value : value;
   }
   await command2.run(opts);
 }

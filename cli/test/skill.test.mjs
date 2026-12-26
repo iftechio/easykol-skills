@@ -26,7 +26,12 @@ test('an installed Skill runs by itself without npm, global easykol or node_modu
   assert.equal(doctor.status, 0, doctor.stderr)
   assert.equal(JSON.parse(doctor.stdout).data.runtime, 'skill')
   assert.equal(JSON.parse(doctor.stdout).data.hasApiKey, true)
+  const doctorSchema = run(['schema', 'doctor'])
+  assert.equal(doctorSchema.status, 0, doctorSchema.stderr)
+  assert.equal(JSON.parse(doctorSchema.stdout).data.name, 'doctor')
+  assert.equal(JSON.parse(doctorSchema.stdout).data.billing, 'free')
   const operations = JSON.parse(run(['schema', '--all']).stdout).data.commands
+  assert.equal(operations.some((c) => c.name === 'doctor'), true)
   assert.equal(operations.some((c) => c.name === 'upgrade'), false)
   assert.equal(operations.find((c) => c.name === 'auth').options.some((o) => o.flags.startsWith('--key ')), false)
   const bad = run(['email-send', '--not-a-real-option'])
@@ -198,4 +203,67 @@ test('video analysis prints the recovery ID and can read the report after a lost
   const normal = await run(submit)
   assert.deepEqual(JSON.parse(normal.stdout).data, { ...report, pricePoints: 0.5 })
   assert.deepEqual(requests.map((req) => req.method), ['POST', 'GET'])
+})
+
+test('skill api.cjs preserves hyphen-digit flags (--updated-within-60-days) and enforces creators-by-email limit>20 local budget cap', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-skill-v092-'))
+  const requests = []
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : undefined
+    requests.push({ method: req.method, path: req.url, body })
+    res.setHeader('content-type', 'application/json')
+    if (req.url.startsWith('/external/v2/intelligent-search/t-1')) {
+      const u = new URL(req.url, 'http://127.0.0.1')
+      const updatedWithin60Days = u.searchParams.get('updatedWithin60Days') === 'true'
+      res.end(JSON.stringify({
+        data: {
+          taskId: 't-1',
+          status: 'COMPLETED',
+          resultFilters: { updatedWithin60Days },
+          items: [],
+        },
+      }))
+      return
+    }
+    res.end(JSON.stringify({
+      data: {
+        creators: [],
+        truncated: false,
+        billing: { unit: 'AI_CREDIT', basis: 'per_creator', ratePoints: 0.1, maxPoints: 5, chargedPoints: 0 },
+      },
+    }))
+  })
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: base, apiKey: 'fixture', email: 'caller@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({
+    budgetId: 'bgt_local_3pt',
+    mode: 'local',
+    status: 'ACTIVE',
+    label: null,
+    maxPoints: 3,
+    spentPoints: 0,
+    reservedPoints: 0,
+    remainingPoints: 3,
+  }))
+  const entry = process.env.EASYKOL_TEST_ENTRY
+    || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const execute = promisify(execFile)
+  const run = (args) => execute(process.execPath, [entry, ...args], {
+    env: { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: base },
+  })
+
+  const taskData = JSON.parse((await run(['task', '--task-id', 't-1', '--updated-within-60-days'])).stdout).data
+  assert.equal(taskData.resultFilters.updatedWithin60Days, true)
+  assert.equal(requests[0].path, '/external/v2/intelligent-search/t-1?updatedWithin60Days=true')
+
+  // --limit 50 has a 5.0-credit ceiling and must be blocked under a 3.0-credit local budget (exit 8)
+  await assert.rejects(run(['creators-by-email', '--email', 'creator@example.com', '--limit', '50']), { code: 8 })
+  assert.equal(requests.length, 1)
 })

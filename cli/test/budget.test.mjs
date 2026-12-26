@@ -2,11 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const cliEntry = resolve('dist/index.js')
+const currentCliVersion = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version
 
 function runCli(args, env) {
   return new Promise((resolveRun) => {
@@ -311,7 +314,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     // Newer version advertised -> quota includes skillUpdate + action.hint
     const qNew = await runCli(['quota'], env)
     assert.equal(qNew.code, 0)
-    assert.equal(seenSkillVersion, '0.9.1')
+    assert.equal(seenSkillVersion, currentCliVersion)
     assert.equal(qNew.json.data.skillUpdate.updateAvailable, true)
     assert.equal(qNew.json.data.skillUpdate.latestVersion, '1.0.0')
     assert.match(qNew.json.action.hint, /npx skills update easykol -y/)
@@ -323,7 +326,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     assert.equal(JSON.stringify(malformed.json).includes('extra-instructions'), false)
 
     // Same version advertised -> no noise
-    latestVersion = '0.9.1'
+    latestVersion = currentCliVersion
     const qSame = await runCli(['quota'], env)
     assert.equal(qSame.code, 0)
     assert.equal(qSame.json.data.skillUpdate, undefined)

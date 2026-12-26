@@ -319,8 +319,8 @@ export const API_COMMANDS: CommandDef[] = [
   },
   {
     name: 'creators-by-email',
-    summary: 'Find stored YouTube, TikTok and Instagram creators matching one complete contact email',
-    billing: '0.1 AI credits per returned creator; no match is free; default cap 2 points',
+    summary: 'Find stored YouTube, TikTok, Instagram and X (Twitter) creators matching one complete contact email',
+    billing: '0.1 AI credits per returned creator; no match is free; default cap 2 points (max 6 points at --limit 60)',
     options: [
       { flags: '--email <email>', description: 'exact contact email to match' },
       { flags: '--email-stdin', description: 'read the email to match from stdin' },

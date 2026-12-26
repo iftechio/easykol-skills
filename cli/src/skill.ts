@@ -3,9 +3,37 @@ import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { API_COMMANDS, describe, type CommandDef } from './commands'
 import { CLI_VERSION, CONFIG_PATH, currentApiBase, emit, EXIT, fail, loadConfig } from './core'
 
-const commands: CommandDef[] = API_COMMANDS.map((command) => command.name === 'auth'
-  ? { ...command, options: command.options.filter((o) => !o.flags.startsWith('--key ')) }
-  : command)
+const doctorCommand: CommandDef = {
+  name: 'doctor',
+  summary: 'Check Skill runtime, config and API connectivity',
+  billing: 'free',
+  options: [],
+  async run() {
+    const cfg = loadConfig()
+    const apiBase = currentApiBase(cfg)
+    let reachable = false
+    try {
+      reachable = (await fetch(apiBase, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10_000) })).status < 500
+    } catch { /* Report connectivity without invoking installers or registries. */ }
+    emit({
+      runtime: 'skill',
+      node: process.version,
+      nodeOk: Number(process.versions.node.split('.')[0]) > 18 || (Number(process.versions.node.split('.')[0]) === 18 && Number(process.versions.node.split('.')[1]) >= 3),
+      configPath: CONFIG_PATH,
+      hasApiKey: Boolean(cfg.apiKey),
+      hasEmail: Boolean(cfg.email),
+      apiBase,
+      reachable,
+    })
+  },
+}
+
+const commands: CommandDef[] = [
+  doctorCommand,
+  ...API_COMMANDS.map((command) => command.name === 'auth'
+    ? { ...command, options: command.options.filter((o) => !o.flags.startsWith('--key ')) }
+    : command),
+]
 
 async function main() {
   const [name, ...args] = process.argv.slice(2)
@@ -16,16 +44,6 @@ async function main() {
     return emit(found ? describe(found) : { commands: commands.map(describe) })
   }
   if (name === 'exit-codes') return emit(EXIT)
-  if (name === 'doctor') {
-    const cfg = loadConfig()
-    const apiBase = currentApiBase(cfg)
-    let reachable = false
-    try {
-      reachable = (await fetch(apiBase, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10_000) })).status < 500
-    } catch { /* Report connectivity without invoking installers or registries. */ }
-    return emit({ runtime: 'skill', node: process.version, nodeOk: Number(process.versions.node.split('.')[0]) > 18 || (Number(process.versions.node.split('.')[0]) === 18 && Number(process.versions.node.split('.')[1]) >= 3),
-      configPath: CONFIG_PATH, hasApiKey: Boolean(cfg.apiKey), hasEmail: Boolean(cfg.email), apiBase, reachable })
-  }
   const command = commands.find((c) => c.name === name)
   if (!command) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`)
   if (args.includes('--help')) return emit(describe(command))
@@ -41,7 +59,7 @@ async function main() {
   const opts: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(values)) {
     const positive = key.startsWith('no-') ? key.slice(3) : key
-    opts[positive.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())] = key.startsWith('no-') ? !value : value
+    opts[positive.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())] = key.startsWith('no-') ? !value : value
   }
   await command.run(opts)
 }

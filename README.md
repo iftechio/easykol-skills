@@ -95,7 +95,7 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 - **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (with optional `--content-type videos|shorts|reels` filtering).
 - **8-Platform 0-Credit Social Data API**: Query live public profiles, bio links/contacts, and bounded recent works across **YouTube, Instagram, TikTok, X (`x/user`, `x/tweets`), Threads, Reddit, Facebook, and LinkedIn** at **0 AI credits** (`social-data-limits` / `social-data`, [guide](skills/easykol/references/social-data.md)).
 - **Evidence-Grounded Match Reviews**: Verify what creators actually make, show, or use by citing returned post evidence — separating demonstrated fit from missing/unverified requirements.
-- Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
+- **Lite Audience Batch Screening (`0.1` credit/creator)**: Screen up to 100 mixed TikTok, Instagram, and YouTube profiles via `lite-audience-*` ([Lite Audience guide](skills/easykol/references/lite-audience.md)) for target-market share and audience risk, with free Excel export.
 - **Audience Demographics & Fake-Follower Audits**: Inspect age brackets (`under18`, `18–25`, `25–45`, `above45`), gender split, top audience countries with T1/T2/T3 tiers, and suspected fake-follower rate. Supports **1× / 2× / 6×** sample tiers, 30-day free cache reuse at the same or higher tier, standalone fake-follower reports, and async resumption by task ID.
 - **TikTok Product-Anchor Checks**: Verify whether a TikTok creator's stored recent posts contain explicit video shopping carts (`tiktok-cart`).
 
@@ -170,20 +170,21 @@ Draft a 3-step outreach sequence for our creator shortlist and show me a preview
 
 | Capability | YouTube | TikTok | Instagram | X (Twitter) | Threads / Reddit / Facebook / LinkedIn |
 |------------|:-------:|:------:|:---------:|:-----------:|:--------------------------------------:|
-| V2 Intelligent Search (`fast` / `standard` / `beta` / `tag` / `keyword`) | ✅ | ✅ | ✅ | Web (`X Smart Search`) | — |
+| V2 Intelligent Search (`fast` / `standard` / `beta` / `tag` / `keyword`) | ✅ | ✅ | ✅ | — | — |
+| X & Reddit Creator Search (`x-search*`) | — | — | — | ✅ | Reddit |
 | Competitor Research (`competitor-research-*`) | ✅ | ✅ | ✅ | — | — |
 | 0-Credit Live Public Social Data (`social-data`) | ✅ (5) | ✅ (4) | ✅ (3) | ✅ (`x/user`, `x/tweets`) | ✅ (3 each) |
 | Lookalike Discovery (`similar`) | ✅ | ✅ | ✅ | — | — |
 | Native Crawler Hub (`keyword` / `hashtag` / `bgm` / network) | Keyword | Keyword, Hashtag, BGM, Following, Followers | Keyword, Hashtag, Following, Followers, Tagged, Recommended | — | — |
 | Hashtag Expansion & Background Full Discovery | Full Keyword | ✅ | ✅ | — | — |
 | Creator Profile & Recent Posts (`kol` / `creator-recent-posts`) | ✅ | ✅ | ✅ | Basic `kol` | — |
-| [Lite Audience screening](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
-| Audience Demographics & Fake-Follower Audit | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — | — |
-| TikTok Shop & Post-Level Video Cart Checks | — | ✅ | — | — | — |
-| Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | — | — |
+| [Lite Audience screening (`lite-audience-*`)](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
+| Audience Demographics, Fake-Follower Audit & Comment Mining | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — | — |
+| TikTok Shop Hot Lists & Post-Level Video Cart Checks | — | ✅ | — | — | — |
+| Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | Reverse lookup (`creators-by-email`) | — |
 | Video / Post Metrics (`video`) | ✅ | ✅ | ✅ | — | Facebook / Threads |
 | Tracked Placement Reads & Trends (`tracked-videos*`) | ✅ | ✅ | ✅ | — | — |
-| Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | Web favorites | — |
+| Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | ✅ Favorites API & Web | — |
 
 See [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md) for field-level notes and verification boundaries.
 
@@ -253,7 +254,7 @@ Install the Skill only. It ships [`skills/easykol/scripts/api.cjs`](skills/easyk
 > **Security:** Never put a real API key in a command-line argument, shared prompt, log, or source file. API requests authenticate with `ek-api-key` and `ek-api-email`.
 
 - **Feishu Bitable automation** supports a dedicated browser device-approval flow (`scripts/feishu-workflow.cjs`) so first-time setup does not require manually pasting a general API key.
-- **Web-only email workflows** (personalized bulk sends, inbox, OAuth mailbox binding) operate through your signed-in EasyKOL browser session and do not require API key setup when used alone.
+- **Browser mailbox setup & optional web UI workflows** (such as OAuth/SMTP mailbox connection binding or spreadsheet table paste) operate through your signed-in EasyKOL browser session and do not require API key setup when used alone.
 
 The separate [`cli/`](cli/) package remains available for optional manual CLI usage; the Skill does not install or depend on it. An npm release may lag this repository — always use the bundled script for the full capabilities documented in this Skill.
 
@@ -307,7 +308,7 @@ easykol-skills/
 │   │   ├── feishu-workflow.cjs          # Feishu Bitable backfill setup helper
 │   │   ├── feishu-easykol-auth.cjs      # Scoped EasyKOL device authorization for Feishu
 │   │   └── verify-post-citations.cjs    # Creator work-evidence citation checker
-│   └── references/                      # Progressive-disclosure domain guides (16 docs)
+│   └── references/                      # Progressive-disclosure domain guides (25 docs)
 │       ├── search-modes.md              # V2 search modes, search rounds & recovery
 │       ├── search-filters.md            # Platform-specific search & export flags
 │       ├── pro-pagination.md            # Stored-page reads & serial batch continuation

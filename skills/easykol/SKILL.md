@@ -32,18 +32,27 @@ metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easy
   for pure copywriting, product-only comparisons, or unsupported platforms.
 - **Answering "What can EasyKOL do?"**: Present a clear, workflow-grouped
   summary covering every EasyKOL capability: multi-mode AI creator discovery
-  (`search-v2`) & lookalikes (`similar`), X Smart Search on the website,
-  competitor collaboration reverse-search (`competitor-research-*`), 8-platform
-  0-credit public Social Data API (`social-data` / `social-data-limits`),
-  native crawler hub / hashtag expansion / full discovery, creator profiles,
-  recent posts (with `videos`/`shorts`/`reels` filtering), video metrics, AI
-  video analysis & TikTok video-cart checks, contact email lookup / bulk
-  extraction / reverse email lookup, Lite & Full audience demographics and
-  fake-follower audits, favorites projects / workspace or public sharing /
-  Excel exports, outreach email pre-send risk checks / personalized drafts /
-  reply analysis & counteroffer negotiation / templates / follow-up sequences /
-  authorized sending & web batch/inbox workflows, free tracked placement reads,
-  Feishu Bitable auto-backfill, and server-enforced AI credit budgets.
+  (`search-v2`) & lookalikes (`similar`), X (Twitter) & Reddit creator search
+  API (`x-search*`), hosted Remote MCP Server (`https://app.easykol.com/mcp`,
+  OAuth 2.1 + PKCE or API Key), competitor collaboration reverse-search
+  (`competitor-research-*`), 8-platform 0-credit public Social Data API
+  (`social-data` / `social-data-limits`), native crawler hub / hashtag expansion /
+  full discovery, creator profiles, recent posts (with `videos`/`shorts`/`reels`
+  filtering and viral `outlierMultiple` detection), video metrics, AI video
+  analysis & TikTok video-cart checks, contact email lookup / bulk extraction /
+  reverse email lookup (incl. X), Lite Audience 100-creator batch triage
+  (`lite-audience-*`) & Full 1×/2×/6× audience demographics and fake-follower
+  audits, video comment pain-point mining & TikTok commenter country distribution
+  (`video-comments-*`, `tiktok-comment-country*`), favorites projects /
+  workspace or public sharing / custom-column Excel exports, account/team
+  exclusion blocklists (`exclude-list-*`), UTM campaign short links
+  (`short-link*`), brand monitoring reports & exports (`brand-monitor*`),
+  TikTok Shop hot product/video catalogs (`tiktok-shop-hot-*`), full outreach
+  email API & web workflows (pre-send risk checks, personalized drafts, reply
+  analysis & counteroffer negotiation, templates, follow-up sequences, synced
+  inbox/threads, drafts, attachments, bulk batch sends, send-plan tracking, and
+  conversation stages), free tracked placement reads, Feishu Bitable
+  auto-backfill, and server-enforced AI credit budgets.
 - **Independent operations**: Run only the steps needed for the user's request;
   searching, inspecting, saving, exporting, and emailing are independent
   operations, not mandatory sequential steps.
@@ -54,10 +63,12 @@ metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easy
   - **Browser = one-hop visual inspection + documented Web-only workflows**:
     Open the browser only to jump directly in a single hop to an exact EasyKOL
     deep link (such as native search history links, competitor research
-    `webUrl`, shared project links, or documented Web-only pages including X
-    Smart Search, Lite Audience, Batch Send, Send Details, and Inbox) when the
-    user wants visual inspection or a Web-only action. Always include clickable
-    EasyKOL deep links and creator profile links in replies when returned.
+    `webUrl`, shared project links, or Lite Audience / campaign pages) when the
+    user wants visual inspection, or for true browser-owned actions (such as
+    OAuth/SMTP mailbox connection binding, creating a new brand monitoring
+    project, Feishu browser device approval, or user-requested web UI paste/import).
+    Always include clickable EasyKOL deep links and creator profile links in
+    replies when returned.
   - **Fail loudly, never silently scrape**: If an EasyKOL API call times out,
     returns 5xx, or disconnects, report clearly and recover via the original
     task or request ID — never silently fall back to scraping `app.easykol.com`
@@ -173,16 +184,19 @@ the original task or batch. Avoid automatically submitting another paid task.
    [native search history link](references/search-workflow.md#native-search-history-links)
    for each result batch so the user can open the standard results page.
 4. **Contact.** Use a profile's existing email for a single creator, or quote
-   bulk email extraction for a list. Import an existing recipient list in the
-   web batch form. Let the user's AI draft individualized outreach from
-   verifiable details in the data, then review the copy before sending.
+   bulk email extraction for a list. Prepare recipient lists for `email-batch-send`
+   (or import into the web batch form when requested). Let the user's AI draft
+   individualized outreach from verifiable details in the data, then review the
+   copy before sending.
 5. **Review and send.** Drafts and reports are read or preparation tasks. For a
    real send or schedule, verify authorization for the sender, recipients,
-   CC/BCC, content, timing and follow-ups. Use the web batch queue for groups.
-   Check persisted records after an ambiguous submission before any resend.
-6. **Monitor.** Use sent records for queue, delivery attempts and reply flags,
-   and use the inbox for synced replies. Distinguish recorded opens from
-   human reading and record the last sync when reporting reply coverage.
+   CC/BCC, content, timing and follow-ups. Use `email-batch-send` (or the web
+   batch queue) for groups. Check persisted records (`email-batch-get`,
+   `email-plans-list`) after an ambiguous submission before any resend.
+6. **Monitor.** Use sent records and `email-plans-list` / `email-batch-stats`
+   for queue, delivery attempts and reply flags, and use `email-inbox-*` (or
+   the web inbox) for synced replies. Distinguish recorded opens from human
+   reading and record the last sync when reporting reply coverage.
 
 ## Recover a task
 

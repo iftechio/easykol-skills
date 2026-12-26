@@ -31,7 +31,7 @@ report has its own 1× / 2× / 6× tiers and `audience` / `audience-result` comm
    re-read existing batches for free via `lite-audience-get --batch-id <batchId>`
    or `lite-audience-list`. If a submission times out or is ambiguous, check
    `lite-audience-list` first instead of resubmitting. Download an Excel report
-   for free with `lite-audience-export --batch-id <batchId> --out <path.xlsx>`.
+   for free with `lite-audience-export --batch-id <batchId> --output <path.xlsx>`.
 4. **Interpret and report.** Report each creator's `result.triageLevel`,
    `reasonCodes`, `targetMarketShare`, `riskMarketShare`, `topCountries`,
    `countryDist`, `ageDist`, `genderDist`, `verificationMode`, and

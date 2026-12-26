@@ -22,9 +22,9 @@ x/tweets --ids <id1,id2>`) for live public profile stats, bio links/contacts,
 and up to 10 tweet IDs. Public basic profiles and recent works on **Threads,
 Reddit, Facebook, and LinkedIn** (as well as YouTube, Instagram, and TikTok)
 are also available at 0 AI credits via `social-data`. Report the fields
-returned and preserve missing fields as unknown. Use the [X website
-workflow](search-workflow.md#x-twitter-creator-search) for X discovery and
-post-view filters.
+returned and preserve missing fields as unknown. Use `x-search`
+([X and Reddit creator search API](x-search.md)) for X discovery and post-view
+filters.
 
 When present, `medianPlayCount` and `medianLikeCount` summarize up to 10 recent
 non-pinned posts. Use the corresponding sample counts and retain missing values.

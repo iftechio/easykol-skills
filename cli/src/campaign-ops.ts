@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import type { CommandDef } from './commands'
 import {
   apiCall,
@@ -20,12 +20,24 @@ async function downloadBinaryExport(opts: {
   path: string
   query?: Record<string, string | undefined>
   outPath: string
+  expectedFormat?: 'xlsx' | 'csv'
 }): Promise<void> {
   const cfg = loadConfig()
   if (!cfg.apiKey || !cfg.email) {
     fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.')
   }
   validateCredentials(cfg.apiKey, cfg.email)
+  const output = resolve(opts.outPath)
+  const format = opts.expectedFormat ?? 'xlsx'
+  if (format === 'xlsx' && !output.toLowerCase().endsWith('.xlsx')) {
+    fail(EXIT.PARAMS, '--output must be an .xlsx file')
+  }
+  if (format === 'csv' && !output.toLowerCase().endsWith('.csv')) {
+    fail(EXIT.PARAMS, '--output must be a .csv file')
+  }
+  if (existsSync(output)) {
+    fail(EXIT.PARAMS, 'The output file already exists')
+  }
   const base = currentApiBase(cfg)
   const qs = opts.query
     ? '?' +
@@ -44,19 +56,49 @@ async function downloadBinaryExport(opts: {
         'x-easykol-client': 'skill',
         'x-easykol-skill-version': CLI_VERSION,
       },
+      // Prevent fetch from forwarding custom authentication headers across redirects.
+      redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
     })
-  } catch (err: any) {
-    fail(EXIT.NETWORK, `Export network error: ${err?.message || String(err)}`)
+  } catch (err: unknown) {
+    const timedOut = err instanceof Error && err.name === 'TimeoutError'
+    fail(EXIT.NETWORK, timedOut ? 'Export request timed out' : 'Unable to contact EasyKOL')
+  }
+  if (res.status >= 300 && res.status < 400) {
+    fail(EXIT.NETWORK, 'EasyKOL refused an export redirect.')
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '')
-    fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`)
+    let json: any = null
+    try {
+      json = text ? JSON.parse(text) : null
+    } catch {
+      json = text ? { message: text.slice(0, 200) } : null
+    }
+    failHttp(base, { ok: false, status: res.status, json })
   }
+  const contentType = (res.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase()
   const buf = Buffer.from(await res.arrayBuffer())
-  mkdirSync(dirname(opts.outPath), { recursive: true })
-  writeFileSync(opts.outPath, buf)
-  emit({ saved: true, output: opts.outPath, bytes: buf.length })
+  if (format === 'xlsx') {
+    if (
+      contentType !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      buf.subarray(0, 4).toString('hex') !== '504b0304'
+    ) {
+      fail(EXIT.NETWORK, 'The export endpoint did not return a valid Excel workbook.')
+    }
+  } else if (!contentType.includes('csv') && !contentType.startsWith('text/plain')) {
+    fail(EXIT.NETWORK, 'The export endpoint did not return a CSV document.')
+  }
+  mkdirSync(dirname(output), { recursive: true })
+  const tempDir = mkdtempSync(join(dirname(output), '.easykol-export-'))
+  try {
+    const temp = join(tempDir, `export.${format}`)
+    writeFileSync(temp, buf, { mode: 0o600 })
+    linkSync(temp, output)
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+  emit({ saved: true, output, bytes: buf.length })
 }
 
 const VALID_MARKETS = new Set(['tier1_western', 'latam', 'sea', 'global'])
@@ -600,6 +642,7 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
         path: `/brand-monitoring/projects/${projectId}/mentions/export`,
         query: { from, to, format, platform },
         outPath,
+        expectedFormat: format,
       })
     },
   },

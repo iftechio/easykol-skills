@@ -51,14 +51,14 @@ Explain the evidence according to `sampleSource`. TikTok samples followers, Inst
   - `exclude-list-add --links <url1,url2,...>` adds up to 1,000 creators to your account/team blocklist so future searches automatically skip them (`exclude-list-task --task-id <id>` polls task progress).
   - `exclude-list-clear --confirm-clear` clears the blocklist only after explicit user confirmation.
 - **Video comment pain-point mining & TikTok commenter geography**:
-  - `video-comments-precheck --video-url <url>` checks platform support, cached snapshots, and live cost (`0 AI credits`).
-  - `video-comments-submit --video-url <url> [--brand-context ...]` scrapes comments and runs AI sentiment/pain-point/purchase-intent analysis (`1.0` fetch + `1.0` AI insight = `2.0 AI credits`, fetch waived on snapshot reuse; failed tasks refund to `0`).
-  - `video-comments-get --task-id <id>`, `video-comments-latest --video-url <url>`, and `video-comments-export --task-id <id> --out <file.xlsx>` poll results or download the comments workbook (`0 AI credits`).
-  - `tiktok-comment-country --video-url <url>` reads cached TikTok commenter geography for free; `tiktok-comment-country-unlock --video-url <url> [--batches 1..5]` unlocks 100 commenters per batch (`1.0 AI credit` / batch).
+  - `video-comments-precheck --platform <TIKTOK|YOUTUBE|INSTAGRAM> --url <video-url>` checks platform support, cached snapshots, and live cost (`0 AI credits`).
+  - `video-comments-submit --platform <TIKTOK|YOUTUBE|INSTAGRAM> --url <video-url> [--idempotency-key <key>] [--analysis-count <n>]` scrapes comments and runs AI sentiment/pain-point/purchase-intent analysis (`1.0` fetch + `1.0` AI insight = `2.0 AI credits`, fetch waived on snapshot reuse; failed tasks refund to `0`).
+  - `video-comments-get --task-id <id>`, `video-comments-latest --platform <TIKTOK|YOUTUBE|INSTAGRAM> --url <video-url>`, and `video-comments-export --task-id <id> --output <file.xlsx>` poll results or download the comments workbook (`0 AI credits`).
+  - `tiktok-comment-country --video-id <numeric-id>` reads cached TikTok commenter geography for free; `tiktok-comment-country-unlock --video-id <numeric-id> [--batches 1..5]` unlocks 100 commenters per batch (`1.0 AI credit` / batch).
   - Note on work-evidence receipts: when saving `creator-recent-posts` output for verbatim quote verification via `scripts/verify-post-citations.cjs`, omit `--compact` so full caption text is preserved.
 - **Campaign UTM short links (`0 AI credits`)**:
-  - `short-links-list`, `short-link-create --name <label> --target-url <url> [--kol-id <id>] [--utm-source ...]`, `short-link-update --id <id> [--name ...] [--target-url ...] [--utm-* ...]`, `short-link-stats --id <id>` (UV/PV, 7-day UV, today UV, 30-day trend), and `short-link-delete --id <id> --confirm-delete`.
+  - `short-links-list`, `short-link-create --name <label> --target-url <url> [--kol-id <id>] [--utm-source ...]`, `short-link-update --id <id> [--name ...] [--target-url ...] [--kol-id <id> | --clear-kol]`, `short-link-stats --id <id>` (UV/PV, 7-day UV, today UV, 30-day trend), and `short-link-delete --id <id> --confirm-delete`.
 - **Brand monitoring reads & exports (`0 AI credits`)**:
-  - `brand-monitors-list` lists owned monitoring projects; `brand-monitor-report --project-id <uuid> --from <YYYY-MM-DD> --to <YYYY-MM-DD>` reads daily mention metrics, topics, and events for up to 31 days; `brand-monitor-export --project-id <uuid> --from <YYYY-MM-DD> --to <YYYY-MM-DD> [--format xlsx|csv] --out <path>` exports raw mentions.
+  - `brand-monitors-list` lists owned monitoring projects; `brand-monitor-report --project-id <uuid> --from <YYYY-MM-DD> --to <YYYY-MM-DD>` reads daily mention metrics, topics, and events for up to 31 days; `brand-monitor-export --project-id <uuid> --from <YYYY-MM-DD> --to <YYYY-MM-DD> [--format xlsx|csv] --output <path>` exports raw mentions.
 - **TikTok Shop trending catalogs (`0 AI credits`)**:
   - `tiktok-shop-hot-videos [--limit 20]` and `tiktok-shop-hot-products [--limit 20]` return trending TikTok Shop commerce videos and 28-day GMV/sales product benchmarks.

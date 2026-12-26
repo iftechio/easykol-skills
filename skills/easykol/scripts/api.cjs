@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.2";
+var CLI_VERSION = "0.9.3";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -556,11 +556,11 @@ async function apiRequest(opts) {
   failHttp(base, r);
 }
 function readStdin() {
-  return new Promise((resolve3) => {
+  return new Promise((resolve4) => {
     let buf = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (c) => buf += c);
-    process.stdin.on("end", () => resolve3(buf));
+    process.stdin.on("end", () => resolve4(buf));
   });
 }
 function searchSessionBudget() {
@@ -900,6 +900,17 @@ async function downloadBinaryExport(opts) {
     fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.");
   }
   validateCredentials(cfg.apiKey, cfg.email);
+  const output = (0, import_node_path2.resolve)(opts.outPath);
+  const format = opts.expectedFormat ?? "xlsx";
+  if (format === "xlsx" && !output.toLowerCase().endsWith(".xlsx")) {
+    fail(EXIT.PARAMS, "--output must be an .xlsx file");
+  }
+  if (format === "csv" && !output.toLowerCase().endsWith(".csv")) {
+    fail(EXIT.PARAMS, "--output must be a .csv file");
+  }
+  if ((0, import_node_fs2.existsSync)(output)) {
+    fail(EXIT.PARAMS, "The output file already exists");
+  }
   const base = currentApiBase(cfg);
   const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
   const url2 = `${base}/external/v1${opts.path}${qs}`;
@@ -912,19 +923,46 @@ async function downloadBinaryExport(opts) {
         "x-easykol-client": "skill",
         "x-easykol-skill-version": CLI_VERSION
       },
+      // Prevent fetch from forwarding custom authentication headers across redirects.
+      redirect: "manual",
       signal: AbortSignal.timeout(6e4)
     });
   } catch (err) {
-    fail(EXIT.NETWORK, `Export network error: ${err?.message || String(err)}`);
+    const timedOut = err instanceof Error && err.name === "TimeoutError";
+    fail(EXIT.NETWORK, timedOut ? "Export request timed out" : "Unable to contact EasyKOL");
+  }
+  if (res.status >= 300 && res.status < 400) {
+    fail(EXIT.NETWORK, "EasyKOL refused an export redirect.");
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`);
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = text ? { message: text.slice(0, 200) } : null;
+    }
+    failHttp(base, { ok: false, status: res.status, json });
   }
+  const contentType = (res.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
   const buf = Buffer.from(await res.arrayBuffer());
-  (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(opts.outPath), { recursive: true });
-  (0, import_node_fs2.writeFileSync)(opts.outPath, buf);
-  emit({ saved: true, output: opts.outPath, bytes: buf.length });
+  if (format === "xlsx") {
+    if (contentType !== "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || buf.subarray(0, 4).toString("hex") !== "504b0304") {
+      fail(EXIT.NETWORK, "The export endpoint did not return a valid Excel workbook.");
+    }
+  } else if (!contentType.includes("csv") && !contentType.startsWith("text/plain")) {
+    fail(EXIT.NETWORK, "The export endpoint did not return a CSV document.");
+  }
+  (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(output), { recursive: true });
+  const tempDir = (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
+  try {
+    const temp = (0, import_node_path2.join)(tempDir, `export.${format}`);
+    (0, import_node_fs2.writeFileSync)(temp, buf, { mode: 384 });
+    (0, import_node_fs2.linkSync)(temp, output);
+  } finally {
+    (0, import_node_fs2.rmSync)(tempDir, { recursive: true, force: true });
+  }
+  emit({ saved: true, output, bytes: buf.length });
 }
 var VALID_MARKETS = /* @__PURE__ */ new Set(["tier1_western", "latam", "sea", "global"]);
 async function readLinksOption(opts) {
@@ -1443,7 +1481,8 @@ var CAMPAIGN_OPS_COMMANDS = [
       await downloadBinaryExport({
         path: `/brand-monitoring/projects/${projectId2}/mentions/export`,
         query: { from, to, format, platform },
-        outPath
+        outPath,
+        expectedFormat: format
       });
     }
   },
@@ -1664,7 +1703,7 @@ async function pollCompetitorRun(runId, timeoutMs) {
       return run;
     }
     const waitMs = Math.min(1e4, Math.max(0, deadline - Date.now()));
-    if (waitMs > 0) await new Promise((resolve3) => setTimeout(resolve3, waitMs));
+    if (waitMs > 0) await new Promise((resolve4) => setTimeout(resolve4, waitMs));
   }
   fail(
     EXIT.GENERIC,
@@ -2767,7 +2806,7 @@ async function poll(entry, initial, opts, deadline, requireFinal) {
   confirmProject(task, entry.projectId);
   while (opts.wait !== false && (requireFinal || !task.resultsReady) && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
     await new Promise(
-      (resolve3) => setTimeout(resolve3, Math.min(3e3, Math.max(0, deadline - Date.now())))
+      (resolve4) => setTimeout(resolve4, Math.min(3e3, Math.max(0, deadline - Date.now())))
     );
     const r = await apiCall({
       version: 2,

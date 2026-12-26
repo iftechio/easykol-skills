@@ -191,12 +191,13 @@ the original task or batch. Avoid automatically submitting another paid task.
 5. **Review and send.** Drafts and reports are read or preparation tasks. For a
    real send or schedule, verify authorization for the sender, recipients,
    CC/BCC, content, timing and follow-ups. Use `email-batch-send` (or the web
-   batch queue) for groups. Check persisted records (`email-batch-get`,
+   batch queue) for groups. Check persisted records (`email-batch-receipt`,
    `email-plans-list`) after an ambiguous submission before any resend.
-6. **Monitor.** Use sent records and `email-plans-list` / `email-batch-stats`
-   for queue, delivery attempts and reply flags, and use `email-inbox-*` (or
-   the web inbox) for synced replies. Distinguish recorded opens from human
-   reading and record the last sync when reporting reply coverage.
+6. **Monitor.** Use sent records and `email-plans-list` / `email-batch-stat` /
+   `email-batch-status-stats` for queue, delivery attempts and reply flags, and
+   use `email-inbox-*` (or the web inbox) for synced replies. Distinguish
+   recorded opens from human reading and record the last sync when reporting
+   reply coverage.
 
 ## Recover a task
 

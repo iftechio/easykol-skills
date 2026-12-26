@@ -16,9 +16,10 @@ post-publish content & comment QC).
      X/Twitter and Reddit) or `competitor-research-plan` (for competitor
      sponsorship reverse-search) at **0 AI credits**.
    - Lock the user-approved spending ceiling with `budget-start --points <N>`.
-   - Submit `search-v2` with a stable `--search-round-id <slug>` (and
-     `--excluded-regions` when excluding non-target countries) so iterative
-     refinements never re-deliver duplicate creators.
+   - Submit the first `search-v2` (with `--excluded-regions` when excluding
+     non-target countries) and pass `--round-id <saved searchRoundId>` on every
+     subsequent query for that brief so iterative refinements never re-deliver
+     duplicate creators.
    - Supplement high-performing seeds via `similar --url <seed-url>` or
      `competitor-research-submit` to capture proven brand-friendly creators.
 
@@ -60,8 +61,10 @@ Anchor creator fee negotiations to **recent median views** (`medianPlayCount` or
 - **Adjustment factors**:
   - `NicheFactor`: `1.0` consumer lifestyle/gaming, `1.3–1.8` beauty/hardware/tech, `1.8–2.5` B2B/fintech/developer tools.
   - `DeliverableFactor`: `1.0` single organic integration, `1.25–1.5` +30d paid whitelisting/spark code + link-in-bio.
-- Use `email-analyze` and `email-negotiate` on inbound creator quote replies to
-  generate data-backed counteroffers bounded by `--max-amount`.
+- Use `email-conversation-analyze --id <emailRecordId>` and
+  `email-conversation-negotiate --id <emailRecordId> --body-file -` (passing
+  `maxAmount` and `currency` in the JSON body) on inbound creator quote replies
+  to generate data-backed counteroffers within budget.
 
 ## 4. Outreach, Attribution Short Links & Post-Publish Comment QC
 

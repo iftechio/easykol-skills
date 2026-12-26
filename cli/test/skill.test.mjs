@@ -267,3 +267,82 @@ test('skill api.cjs preserves hyphen-digit flags (--updated-within-60-days) and 
   await assert.rejects(run(['creators-by-email', '--email', 'creator@example.com', '--limit', '50']), { code: 8 })
   assert.equal(requests.length, 1)
 })
+
+test('campaign binary exports block cross-origin redirects, validate xlsx/csv format, and prevent overwriting existing files', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-export-guard-'))
+  let redirectTargetHits = 0
+  const evilServer = createServer((req, res) => {
+    redirectTargetHits += 1
+    res.end('captured')
+  })
+  await new Promise((resolve) => evilServer.listen(0, '127.0.0.1', resolve))
+  const evilUrl = `http://127.0.0.1:${evilServer.address().port}/leak`
+
+  let exportMode = 'redirect'
+  const server = createServer((req, res) => {
+    if (exportMode === 'redirect') {
+      res.writeHead(302, { location: evilUrl })
+      res.end()
+      return
+    }
+    if (exportMode === 'bad-xlsx') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<html>not an xlsx</html>')
+      return
+    }
+    if (req.url.includes('format=csv')) {
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8' })
+      res.end('platform,url\ntiktok,https://www.tiktok.com/@a\n')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    res.end(Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.from('valid-xlsx-fixture')]))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    await new Promise((resolve) => evilServer.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: base, apiKey: 'fixture-secret', email: 'caller@example.com' }))
+  const entry = process.env.EASYKOL_TEST_ENTRY
+    || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const execute = promisify(execFile)
+  const run = (args) => execute(process.execPath, [entry, ...args], {
+    env: { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: base },
+  })
+
+  const xlsxOut = join(dir, 'batch.xlsx')
+  const csvOut = join(dir, 'mentions.csv')
+
+  // 1. Cross-origin 302 redirect must be blocked without contacting evilServer
+  await assert.rejects(run(['lite-audience-export', '--batch-id', 'b1', '--output', xlsxOut]), { code: 5 })
+  assert.equal(redirectTargetHits, 0)
+
+  // 2. HTML payload masquerading as XLSX must be rejected
+  exportMode = 'bad-xlsx'
+  await assert.rejects(run(['video-comments-export', '--task-id', 't1', '--output', xlsxOut]), { code: 5 })
+
+  // 3. Valid XLSX and CSV succeed, and overwriting an existing file fails with exit 6
+  exportMode = 'ok'
+  const savedXlsx = JSON.parse((await run(['lite-audience-export', '--batch-id', 'b1', '--output', xlsxOut])).stdout).data
+  assert.equal(savedXlsx.saved, true)
+  await assert.rejects(run(['lite-audience-export', '--batch-id', 'b1', '--output', xlsxOut]), { code: 6 })
+
+  const savedCsv = JSON.parse((await run([
+    'brand-monitor-export',
+    '--project-id',
+    '11111111-1111-4111-8111-111111111111',
+    '--from',
+    '2026-12-01',
+    '--to',
+    '2026-12-10',
+    '--format',
+    'csv',
+    '--output',
+    csvOut,
+  ])).stdout).data
+  assert.equal(savedCsv.saved, true)
+})

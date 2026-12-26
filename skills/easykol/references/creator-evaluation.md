@@ -99,8 +99,9 @@ company posts), consider the 0-credit [Social Data API](social-data.md). Use
 - Run `video-comments-precheck --platform <TIKTOK|YOUTUBE|INSTAGRAM> --url <video-url>`
   for free to check shared snapshot availability and estimated cost.
 - Run `video-comments-submit --platform <...> --url <video-url> [--idempotency-key <key>]`
-  (0.5 AI credit comment fetch, free when reusing a fresh shared snapshot + 0.5 AI
-  credit structured insight) and poll `video-comments-get --task-id <id>` (0 credits)
+  (1.0 AI credit comment fetch, free when reusing a fresh shared snapshot + 1.0 AI
+  credit structured insight) and poll `video-comments-get --task-id <id>` or export XLSX
+  via `video-comments-export --task-id <id> --output <path>` (0 credits)
   to read overall sentiment, buyer pain points, explicit/latent needs, and
   representative comments.
 - For TikTok videos, read `tiktok-comment-country --video-id <numeric-id>` for free

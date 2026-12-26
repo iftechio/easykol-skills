@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.0";
+var CLI_VERSION = "0.9.1";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -245,7 +245,7 @@ function estimateBillablePoints(opts) {
     const count = Array.isArray(body2.links) ? Math.min(100, Math.max(1, body2.links.length)) : 1;
     return Math.round(count * 100) / 1e3;
   }
-  if (path2 === "/video-comments/tasks") return 1;
+  if (path2 === "/video-comments/tasks") return 2;
   if (path2 === "/video-comments/tiktok-country/unlock") {
     const batches = Math.max(1, Math.min(5, Math.floor(Number(body2.batches ?? 1)) || 1));
     return batches;
@@ -893,6 +893,39 @@ var BUDGET_COMMANDS = [
 
 // src/campaign-ops.ts
 var import_node_fs2 = require("fs");
+var import_node_path2 = require("path");
+async function downloadBinaryExport(opts) {
+  const cfg = loadConfig();
+  if (!cfg.apiKey || !cfg.email) {
+    fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.");
+  }
+  validateCredentials(cfg.apiKey, cfg.email);
+  const base = currentApiBase(cfg);
+  const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
+  const url2 = `${base}/external/v1${opts.path}${qs}`;
+  let res;
+  try {
+    res = await fetch(url2, {
+      headers: {
+        "ek-api-key": cfg.apiKey,
+        "ek-api-email": cfg.email,
+        "x-easykol-client": "skill",
+        "x-easykol-skill-version": CLI_VERSION
+      },
+      signal: AbortSignal.timeout(6e4)
+    });
+  } catch (err) {
+    fail(EXIT.NETWORK, `Export network error: ${err?.message || String(err)}`);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(opts.outPath), { recursive: true });
+  (0, import_node_fs2.writeFileSync)(opts.outPath, buf);
+  emit({ saved: true, output: opts.outPath, bytes: buf.length });
+}
 var VALID_MARKETS = /* @__PURE__ */ new Set(["tier1_western", "latam", "sea", "global"]);
 async function readLinksOption(opts) {
   if (opts.links !== void 0 && opts.linksStdin) {
@@ -997,23 +1030,11 @@ var CAMPAIGN_OPS_COMMANDS = [
       const batchId2 = encodeURIComponent(required(opts.batchId, "--batch-id"));
       const outPath = required(opts.output, "--output");
       const lang = opts.lang === "zh" ? "zh" : "en";
-      const cfg = loadConfig();
-      const base = currentApiBase(cfg);
-      const url2 = `${base}/external/v1/lite-audience/batches/${batchId2}/export?lang=${lang}`;
-      const res = await fetch(url2, {
-        headers: {
-          "ek-api-key": required(cfg.apiKey, "API key (run auth first)"),
-          ...cfg.email ? { "ek-api-email": cfg.email } : {},
-          "x-easykol-client": "skill"
-        }
+      await downloadBinaryExport({
+        path: `/lite-audience/batches/${batchId2}/export`,
+        query: { lang },
+        outPath
       });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`);
-      }
-      const buf = Buffer.from(await res.arrayBuffer());
-      (0, import_node_fs2.writeFileSync)(outPath, buf);
-      emit({ saved: true, output: outPath, bytes: buf.length });
     }
   },
   // ── Video Comment Mining & TikTok Commenter Country ──────────────────
@@ -1046,7 +1067,7 @@ var CAMPAIGN_OPS_COMMANDS = [
   {
     name: "video-comments-submit",
     summary: "Submit an idempotent video comment scraping & AI pain-point/sentiment insight task",
-    billing: "0.5 AI credit comment fetch (free on fresh snapshot reuse) + 0.5 AI credit structured insight",
+    billing: "1.0 AI credit comment fetch (free on fresh snapshot reuse) + 1.0 AI credit structured insight",
     options: [
       { flags: "--platform <name>", description: "TIKTOK | YOUTUBE | INSTAGRAM (required)" },
       { flags: "--url <url>", description: "video or post URL (required)" },
@@ -1097,6 +1118,23 @@ var CAMPAIGN_OPS_COMMANDS = [
       const platform = parseCommentPlatform(opts.platform);
       const url2 = required(opts.url, "--url");
       emit(await apiRequest({ path: "/video-comments/latest", query: { platform, url: url2 } }));
+    }
+  },
+  {
+    name: "video-comments-export",
+    summary: "Download scraped comments of a completed video comment task as an XLSX spreadsheet",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--task-id <id>", description: "task ID returned by video-comments-submit (required)" },
+      { flags: "--output <path>", description: "destination .xlsx file path (required)" }
+    ],
+    async run(opts) {
+      const taskId2 = encodeURIComponent(required(opts.taskId, "--task-id"));
+      const outPath = required(opts.output, "--output");
+      await downloadBinaryExport({
+        path: `/video-comments/tasks/${taskId2}/export`,
+        outPath
+      });
     }
   },
   {
@@ -1287,6 +1325,37 @@ var CAMPAIGN_OPS_COMMANDS = [
     }
   },
   {
+    name: "short-link-update",
+    summary: "Update name, target URL, or creator binding on an owned short link",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--id <id>", description: "short link ID (required)" },
+      { flags: "--name <text>", description: "updated short link label/name" },
+      { flags: "--target-url <url>", description: "updated destination URL" },
+      { flags: "--kol-id <id>", description: "EasyKOL creator kolId to associate" },
+      { flags: "--clear-kol", description: "clear existing creator association (sets kolId=null)" }
+    ],
+    async run(opts) {
+      const id2 = encodeURIComponent(required(opts.id, "--id"));
+      if (opts.kolId !== void 0 && opts.clearKol) {
+        fail(EXIT.PARAMS, "Pass either --kol-id or --clear-kol, not both");
+      }
+      const body2 = {};
+      if (opts.name !== void 0) body2.name = String(opts.name).trim();
+      if (opts.targetUrl !== void 0) body2.targetUrl = String(opts.targetUrl).trim();
+      if (opts.clearKol) body2.kolId = null;
+      else if (opts.kolId !== void 0) body2.kolId = String(opts.kolId).trim();
+      if (!Object.keys(body2).length) {
+        fail(EXIT.PARAMS, "Provide at least one field to update (--name, --target-url, --kol-id, or --clear-kol)");
+      }
+      emit(await apiRequest({
+        method: "PATCH",
+        path: `/short-links/${id2}`,
+        body: body2
+      }));
+    }
+  },
+  {
     name: "short-link-stats",
     summary: "Read UV/PV totals, 7-day UV, today UV, and 30-day click trend for a short link",
     billing: "free (0 AI credits)",
@@ -1344,6 +1413,38 @@ var CAMPAIGN_OPS_COMMANDS = [
         query: { from, to },
         timeoutMs: 3e4
       }));
+    }
+  },
+  {
+    name: "brand-monitor-export",
+    summary: "Export collected brand monitoring mentions as an XLSX or CSV file (up to 31 days)",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--project-id <uuid>", description: "brand monitoring project UUID (required)" },
+      { flags: "--from <date>", description: "start date YYYY-MM-DD (required)" },
+      { flags: "--to <date>", description: "end date YYYY-MM-DD (required)" },
+      { flags: "--output <path>", description: "destination .xlsx or .csv file path (required)" },
+      { flags: "--format <fmt>", description: "xlsx (default) or csv" },
+      { flags: "--platform <p>", description: "all (default) | youtube | tiktok | instagram | twitter | reddit" }
+    ],
+    async run(opts) {
+      const projectId2 = encodeURIComponent(required(opts.projectId, "--project-id"));
+      const from = required(opts.from, "--from");
+      const to = required(opts.to, "--to");
+      const outPath = required(opts.output, "--output");
+      const format = opts.format ? String(opts.format).trim().toLowerCase() : "xlsx";
+      if (format !== "xlsx" && format !== "csv") {
+        fail(EXIT.PARAMS, "--format must be xlsx or csv");
+      }
+      const platform = opts.platform ? String(opts.platform).trim().toLowerCase() : void 0;
+      if (platform && !["all", "youtube", "tiktok", "instagram", "twitter", "reddit"].includes(platform)) {
+        fail(EXIT.PARAMS, "--platform must be all, youtube, tiktok, instagram, twitter, or reddit");
+      }
+      await downloadBinaryExport({
+        path: `/brand-monitoring/projects/${projectId2}/mentions/export`,
+        query: { from, to, format, platform },
+        outPath
+      });
     }
   },
   {
@@ -1958,7 +2059,7 @@ var COMPETITOR_RESEARCH_COMMANDS = [
 // src/search.ts
 var import_node_crypto4 = require("crypto");
 var import_node_fs4 = require("fs");
-var import_node_path2 = require("path");
+var import_node_path3 = require("path");
 var import_node_util = require("util");
 
 // src/search-taxonomy.ts
@@ -2291,7 +2392,7 @@ function taxonomyFilters(opts) {
 
 // src/search.ts
 var path = "/intelligent-search";
-var journalDir = (0, import_node_path2.join)(CONFIG_DIR, "search-tasks");
+var journalDir = (0, import_node_path3.join)(CONFIG_DIR, "search-tasks");
 function scope() {
   const cfg = loadConfig();
   return (0, import_node_crypto4.createHash)("sha256").update(
@@ -2303,7 +2404,7 @@ function scope() {
   ).digest("hex");
 }
 var searchRequestIdentity = (key2) => (0, import_node_crypto4.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
-var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
+var file = (id2) => (0, import_node_path3.join)(journalDir, `${id2}.json`);
 function save(entry) {
   (0, import_node_fs4.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   const target = file(entry.identity);
@@ -2991,7 +3092,7 @@ var SEARCH_COMMANDS = [
       if ((0, import_node_fs4.existsSync)(journalDir))
         for (const name of (0, import_node_fs4.readdirSync)(journalDir)) {
           if (!name.endsWith(".json")) continue;
-          const entry = JSON.parse((0, import_node_fs4.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
+          const entry = JSON.parse((0, import_node_fs4.readFileSync)((0, import_node_path3.join)(journalDir, name), "utf8"));
           if (entry.taskId === taskId2 && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task);
         }
@@ -3010,7 +3111,7 @@ var SEARCH_COMMANDS = [
     ],
     async run(opts) {
       const taskId2 = required(opts.taskId, "--task-id");
-      const output = (0, import_node_path2.resolve)(required(opts.output, "--output"));
+      const output = (0, import_node_path3.resolve)(required(opts.output, "--output"));
       if (!output.toLowerCase().endsWith(".xlsx"))
         fail(EXIT.PARAMS, "--output must be an .xlsx file");
       if ((0, import_node_fs4.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
@@ -3019,9 +3120,9 @@ var SEARCH_COMMANDS = [
         path: `${path}/${encodeURIComponent(taskId2)}/export`,
         query: { ...resultFilters(opts), includeEmails: opts.includeEmails }
       });
-      const tempDir = (0, import_node_fs4.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
+      const tempDir = (0, import_node_fs4.mkdtempSync)((0, import_node_path3.join)((0, import_node_path3.dirname)(output), ".easykol-export-"));
       try {
-        const temp = (0, import_node_path2.join)(tempDir, "export.xlsx");
+        const temp = (0, import_node_path3.join)(tempDir, "export.xlsx");
         (0, import_node_fs4.writeFileSync)(temp, bytes, { mode: 384 });
         (0, import_node_fs4.linkSync)(temp, output);
       } finally {
@@ -3110,7 +3211,7 @@ var SEARCH_COMMANDS = [
 // src/discovery.ts
 var import_node_fs5 = require("fs");
 var import_node_crypto5 = require("crypto");
-var import_node_path3 = require("path");
+var import_node_path4 = require("path");
 var import_node_util2 = require("util");
 var fullLaneOptions = {
   "youtube-keyword": ["geo", "lang", "duration", "sort_by", "upload_date"],
@@ -3228,11 +3329,11 @@ function requestBody(kind, opts) {
   if (method === "instagram_keyword") input.contentType = "post";
   return Object.assign(input, objectOption(opts.optionsJson, "--options-json", spec.options ?? []));
 }
-var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
-var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
+var journal = (0, import_node_path4.join)(CONFIG_DIR, "discovery-tasks");
+var receiptPath = (identity, type) => (0, import_node_path4.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
   (0, import_node_fs5.mkdirSync)(journal, { recursive: true, mode: 448 });
-  const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto5.randomUUID)());
+  const tmp = (0, import_node_path4.join)(journal, (0, import_node_crypto5.randomUUID)());
   (0, import_node_fs5.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
@@ -3644,16 +3745,16 @@ var HASHTAG_COMMANDS = [
 // src/email.ts
 var import_node_crypto7 = require("crypto");
 var import_node_fs8 = require("fs");
-var import_node_path5 = require("path");
+var import_node_path6 = require("path");
 
 // src/email-trial.ts
 var import_node_crypto6 = require("crypto");
 var import_node_fs7 = require("fs");
-var import_node_path4 = require("path");
+var import_node_path5 = require("path");
 var purpose = "email_diagnostics";
 var deviceCodePattern = /^[0-9a-f]{64}$/;
 var trialTokenPattern = /^ekdem_[A-Za-z0-9_-]{43}$/;
-var statePath = (0, import_node_path4.join)(CONFIG_DIR, "email-diagnostics-auth.json");
+var statePath = (0, import_node_path5.join)(CONFIG_DIR, "email-diagnostics-auth.json");
 function currentState() {
   try {
     const state = JSON.parse((0, import_node_fs7.readFileSync)(statePath, "utf8"));
@@ -3820,7 +3921,7 @@ function projectTemplatePath(projectId2) {
   const email = required(config.email, "EasyKOL account email");
   const apiBase = currentApiBase(config);
   const key2 = (0, import_node_crypto7.createHash)("sha256").update(JSON.stringify([apiBase, email.trim().toLowerCase(), projectId2])).digest("hex");
-  return (0, import_node_path5.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
+  return (0, import_node_path6.join)(CONFIG_DIR, "email-template-preferences", `${key2}.json`);
 }
 async function submitEmailChange(options2, reportUncertain) {
   let result;
@@ -4026,7 +4127,7 @@ var EMAIL_COMMANDS = [
       if (template?.id !== templateId)
         fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
       const temporaryPath = `${path2}.${(0, import_node_crypto7.randomUUID)()}.tmp`;
-      (0, import_node_fs8.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
+      (0, import_node_fs8.mkdirSync)((0, import_node_path6.dirname)(path2), { recursive: true, mode: 448 });
       try {
         (0, import_node_fs8.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
         (0, import_node_fs8.renameSync)(temporaryPath, path2);
@@ -4225,7 +4326,7 @@ var EMAIL_COMMANDS = [
 
 // src/email-mailbox.ts
 var import_node_fs9 = require("fs");
-var import_node_path6 = require("path");
+var import_node_path7 = require("path");
 var SAFE_EXTENSION_MIME_MAP = {
   ".pdf": "application/pdf",
   ".png": "image/png",
@@ -4244,7 +4345,7 @@ var SAFE_EXTENSION_MIME_MAP = {
   ".zip": "application/zip"
 };
 function inferSafeAttachmentMime(filename) {
-  const ext = (0, import_node_path6.extname)(filename).toLowerCase();
+  const ext = (0, import_node_path7.extname)(filename).toLowerCase();
   return SAFE_EXTENSION_MIME_MAP[ext] ?? "application/octet-stream";
 }
 async function readJsonPayload(opts) {
@@ -4447,7 +4548,7 @@ var EMAIL_MAILBOX_COMMANDS = [
     async run(opts) {
       const filePath = required(opts.file, "--file");
       const contentBase64 = (0, import_node_fs9.readFileSync)(filePath).toString("base64");
-      const filename = opts.filename ? String(opts.filename).trim() : (0, import_node_path6.basename)(filePath);
+      const filename = opts.filename ? String(opts.filename).trim() : (0, import_node_path7.basename)(filePath);
       emit(
         await apiRequest({
           method: "POST",

@@ -7,15 +7,15 @@ account's API key and bound email. Paths without a version prefix below use
 ## Hosted Remote MCP Server (OAuth 2.1)
 
 Connect Streamable HTTP MCP clients directly to `https://app.easykol.com/mcp`
-(81 tools with behavior `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0
+(85 tools with behavior `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0
 batch support, covering `list_workspaces`, quota/budget, 8-platform social data,
 V2 discovery, X/Reddit search, competitor research, viral outlier posts, batch Lite
 Audience triage, video comment mining, exclusion blocklists, UTM short links, brand
 monitoring, TikTok Shop hot catalogs, audience/fake-follower audits, favorites/custom
 exports, and full mailbox workflows). Supports RFC 9728 /
-RFC 8414 / RFC 7591 OAuth 2.1 (`/.well-known/oauth-protected-resource`,
+RFC 8414 / RFC 7591 / RFC 7009 OAuth 2.1 (`/.well-known/oauth-protected-resource`,
 `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`,
-`/oauth/token`) with PKCE `S256` and refresh rotation, or API Key headers.
+`/oauth/token`, `/oauth/revoke`) with PKCE `S256` and refresh rotation, or API Key headers.
 
 See [Hosted Remote MCP Server](../skills/easykol/references/mcp-server.md).
 
@@ -26,8 +26,8 @@ See [Hosted Remote MCP Server](../skills/easykol/references/mcp-server.md).
 | `POST /external/v1/lite-audience/preview` | Preview & quote up to 100 mixed YT/TT/IG profiles (`lite-audience-preview`). | Free |
 | `POST /external/v1/lite-audience/batches` | Submit batch Lite Audience triage (`tier1_western` / `latam` / `sea` / `global`, `lite-audience-submit`). | 0.1 AI credit / uncached creator |
 | `GET /external/v1/lite-audience/batches` & `GET /batches/:batchId` & `GET /batches/:batchId/export` | List, poll, or export XLSX for Lite Audience batches (`lite-audience-list`, `lite-audience-get`, `lite-audience-export`). | Free |
-| `POST /external/v1/video-comments/pre-check` & `POST /tasks` | Pre-check or submit idempotent video comment scraping + AI pain-point/sentiment analysis (`video-comments-precheck`, `video-comments-submit`). | 0.5 fetch + 0.5 insight |
-| `GET /external/v1/video-comments/tasks/:taskId` & `GET /latest` & `GET /tasks/:taskId/export` | Poll comment insight task, read latest completed insight, or export comments XLSX (`video-comments-get`, `video-comments-latest`). | Free |
+| `POST /external/v1/video-comments/pre-check` & `POST /tasks` | Pre-check or submit idempotent video comment scraping + AI pain-point/sentiment analysis (`video-comments-precheck`, `video-comments-submit`). | 1.0 fetch (waived on snapshot reuse) + 1.0 insight |
+| `GET /external/v1/video-comments/tasks/:taskId` & `GET /latest` & `GET /tasks/:taskId/export` | Poll comment insight task, read latest completed insight, or export comments XLSX (`video-comments-get`, `video-comments-latest`, `video-comments-export`). | Free |
 | `GET /external/v1/video-comments/tiktok-country` & `POST /tiktok-country/unlock` | Read or unlock TikTok commenter country distribution in batches of 100 (`tiktok-comment-country`, `tiktok-comment-country-unlock`). | Read free; unlock 1.0 credit / 100 commenters |
 | `GET /external/v1/exclude-list/stats`, `POST /preview`, `POST /tasks`, `GET /tasks/:taskId`, `DELETE /clear` | Inspect, preview, upload (up to 1,000 URLs), poll, or clear account/team creator exclusion blocklist (`exclude-list-*`). | Free for local/inventory URLs |
 | `GET/POST /external/v1/short-links`, `PATCH/DELETE /short-links/:id`, `GET /short-links/:id/stats` | Manage UTM campaign conversion tracking short links and 30-day UV/PV click trends (`short-link*`). | Free |

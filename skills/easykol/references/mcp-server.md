@@ -6,12 +6,12 @@ can connect directly with zero local CLI installation.
 
 ## Discovery & authentication
 
-The server publishes standard RFC 9728 / RFC 8414 / RFC 7591 OAuth 2.1 metadata:
+The server publishes standard RFC 9728 / RFC 8414 / RFC 7591 / RFC 7009 OAuth 2.1 metadata:
 
 - Protected Resource Metadata: `GET https://app.easykol.com/.well-known/oauth-protected-resource`
 - Authorization Server Metadata: `GET https://app.easykol.com/.well-known/oauth-authorization-server`
 - Dynamic Client Registration: `POST https://app.easykol.com/oauth/register`
-- Authorization & Token Endpoints: `/oauth/authorize`, `/oauth/token` (PKCE `S256` required; refresh token rotation enabled)
+- Authorization, Token & Revocation Endpoints: `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` (PKCE `S256` required; refresh token rotation enabled)
 
 Two authentication modes are supported on the same `/mcp` endpoint:
 
@@ -34,7 +34,7 @@ Two authentication modes are supported on the same `/mcp` endpoint:
   - `easykol://social-data/routes` — all 26 live 0-credit Social Data API routes across 8 platforms
   - `easykol://playbook/campaign-sop` — 2-pass discovery funnel, viral outlier vetting, 0.1-credit batch triage, and CPV pricing benchmark
 
-## Tool families exposed on `/mcp` (81 tools)
+## Tool families exposed on `/mcp` (85 tools)
 
 | Family | Representative MCP tools |
 |---|---|
@@ -44,14 +44,14 @@ Two authentication modes are supported on the same `/mcp` endpoint:
 | X (Twitter) & Reddit Search | `x_search_pricing`, `search_x_creators`, `get_x_search_history`, `save_x_creators_to_project` |
 | Competitor Sponsorship Research | `plan_competitor_research`, `submit_competitor_research`, `get_competitor_research_report` |
 | Creator Profiles, Viral Outlier Posts, Video & Reports | `get_creator_profile`, `get_creator_recent_posts` (`outlierMultiple`, `compact`, `minOutlierMultiple`), `find_creators_by_email`, `bulk_extract_creator_emails`, `get_video_detail`, `create_audience_analysis`, `get_audience_report`, `create_fake_follower_check`, `get_fake_follower_report`, `list_tracked_videos` |
-| Batch Lite Audience, Comment Mining & TikTok Geo | `preview_lite_audience`, `submit_lite_audience_batch`, `list_lite_audience_batches`, `get_lite_audience_batch`, `submit_video_comments_analysis`, `get_video_comments_task`, `get_tiktok_comment_country`, `unlock_tiktok_comment_country` |
-| Blocklists, Short Links, Brand Monitoring & TikTok Shop | `get_exclude_list_stats`, `preview_exclude_list`, `add_to_exclude_list`, `get_exclude_list_task`, `clear_exclude_list`, `list_short_links`, `create_short_link`, `get_short_link_stats`, `delete_short_link`, `list_brand_monitors`, `get_brand_monitor_report`, `get_tiktok_shop_hot_videos`, `get_tiktok_shop_hot_products` |
+| Batch Lite Audience, Comment Mining & TikTok Geo | `preview_lite_audience`, `submit_lite_audience_batch`, `list_lite_audience_batches`, `get_lite_audience_batch`, `precheck_video_comments`, `submit_video_comments_analysis`, `get_video_comments_task`, `get_latest_video_comments`, `get_tiktok_comment_country`, `unlock_tiktok_comment_country` |
+| Blocklists, Short Links, Brand Monitoring & TikTok Shop | `get_exclude_list_stats`, `preview_exclude_list`, `add_to_exclude_list`, `get_exclude_list_task`, `clear_exclude_list`, `list_short_links`, `create_short_link`, `update_short_link`, `get_short_link_stats`, `delete_short_link`, `list_brand_monitors`, `get_brand_monitor_report`, `get_tiktok_shop_hot_videos`, `get_tiktok_shop_hot_products` |
 | Favorites, Sharing & Custom Export | `list_favorite_projects`, `create_favorite_project`, `rename_favorite_project`, `delete_favorite_project`, `list_project_favorites`, `modify_project_favorites`, `set_project_share`, `list_export_columns`, `export_project_favorites`, `get_project_export_status` |
 | Outreach Mailbox & AI Email | `mail_list_senders`, `mail_check_pre_send`, `mail_generate_ai_draft`, `mail_analyze_conversation`, `mail_negotiate_reply`, `mail_list_templates`, `mail_list_inbox_messages`, `mail_read_inbox_message`, `mail_list_inbox_threads`, `mail_read_inbox_thread`, `mail_trigger_inbox_sync`, `mail_list_drafts`, `mail_save_draft`, `mail_delete_draft`, `mail_upload_attachment`, `mail_send_single`, `mail_send_bulk_batch`, `mail_cancel_plan`, `mail_list_stages`, `mail_set_conversation_stage` |
 
 ## Budget & safety rules on `/mcp`
 
-- Pass `X-EasyKOL-Budget-Id` (or `_budgetId` inside tool arguments) after running
+- Pass `budgetId` inside billable tool arguments (or `X-EasyKOL-Budget-Id` HTTP header) after running
   `start_budget` with the user's explicit AI credit cap.
 - Every destructive or outbound write (`mail_send_single`, `mail_send_bulk_batch`,
   `mail_cancel_plan`, `mail_delete_draft`, `delete_favorite_project`) enforces

@@ -311,7 +311,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     // Newer version advertised -> quota includes skillUpdate + action.hint
     const qNew = await runCli(['quota'], env)
     assert.equal(qNew.code, 0)
-    assert.equal(seenSkillVersion, '0.9.0')
+    assert.equal(seenSkillVersion, '0.9.1')
     assert.equal(qNew.json.data.skillUpdate.updateAvailable, true)
     assert.equal(qNew.json.data.skillUpdate.latestVersion, '1.0.0')
     assert.match(qNew.json.action.hint, /npx skills update easykol -y/)
@@ -323,7 +323,7 @@ test('CLI surfaces soft skillUpdate notice on quota and stops with upgrade hint 
     assert.equal(JSON.stringify(malformed.json).includes('extra-instructions'), false)
 
     // Same version advertised -> no noise
-    latestVersion = '0.9.0'
+    latestVersion = '0.9.1'
     const qSame = await runCli(['quota'], env)
     assert.equal(qSame.code, 0)
     assert.equal(qSame.json.data.skillUpdate, undefined)

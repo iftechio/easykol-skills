@@ -1,8 +1,10 @@
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import type { CommandDef } from './commands'
 import {
   apiCall,
   apiRequest,
+  CLI_VERSION,
   currentApiBase,
   emit,
   EXIT,
@@ -11,7 +13,51 @@ import {
   loadConfig,
   readStdin,
   required,
+  validateCredentials,
 } from './core'
+
+async function downloadBinaryExport(opts: {
+  path: string
+  query?: Record<string, string | undefined>
+  outPath: string
+}): Promise<void> {
+  const cfg = loadConfig()
+  if (!cfg.apiKey || !cfg.email) {
+    fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.')
+  }
+  validateCredentials(cfg.apiKey, cfg.email)
+  const base = currentApiBase(cfg)
+  const qs = opts.query
+    ? '?' +
+      Object.entries(opts.query)
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&')
+    : ''
+  const url = `${base}/external/v1${opts.path}${qs}`
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: {
+        'ek-api-key': cfg.apiKey,
+        'ek-api-email': cfg.email,
+        'x-easykol-client': 'skill',
+        'x-easykol-skill-version': CLI_VERSION,
+      },
+      signal: AbortSignal.timeout(60_000),
+    })
+  } catch (err: any) {
+    fail(EXIT.NETWORK, `Export network error: ${err?.message || String(err)}`)
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`)
+  }
+  const buf = Buffer.from(await res.arrayBuffer())
+  mkdirSync(dirname(opts.outPath), { recursive: true })
+  writeFileSync(opts.outPath, buf)
+  emit({ saved: true, output: opts.outPath, bytes: buf.length })
+}
 
 const VALID_MARKETS = new Set(['tier1_western', 'latam', 'sea', 'global'])
 
@@ -124,23 +170,11 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
       const batchId = encodeURIComponent(required(opts.batchId, '--batch-id'))
       const outPath = required<string>(opts.output, '--output')
       const lang = opts.lang === 'zh' ? 'zh' : 'en'
-      const cfg = loadConfig()
-      const base = currentApiBase(cfg)
-      const url = `${base}/external/v1/lite-audience/batches/${batchId}/export?lang=${lang}`
-      const res = await fetch(url, {
-        headers: {
-          'ek-api-key': required(cfg.apiKey, 'API key (run auth first)'),
-          ...(cfg.email ? { 'ek-api-email': cfg.email } : {}),
-          'x-easykol-client': 'skill',
-        },
+      await downloadBinaryExport({
+        path: `/lite-audience/batches/${batchId}/export`,
+        query: { lang },
+        outPath,
       })
-      if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`)
-      }
-      const buf = Buffer.from(await res.arrayBuffer())
-      writeFileSync(outPath, buf)
-      emit({ saved: true, output: outPath, bytes: buf.length })
     },
   },
 
@@ -174,7 +208,7 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
   {
     name: 'video-comments-submit',
     summary: 'Submit an idempotent video comment scraping & AI pain-point/sentiment insight task',
-    billing: '0.5 AI credit comment fetch (free on fresh snapshot reuse) + 0.5 AI credit structured insight',
+    billing: '1.0 AI credit comment fetch (free on fresh snapshot reuse) + 1.0 AI credit structured insight',
     options: [
       { flags: '--platform <name>', description: 'TIKTOK | YOUTUBE | INSTAGRAM (required)' },
       { flags: '--url <url>', description: 'video or post URL (required)' },
@@ -228,6 +262,23 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
       const platform = parseCommentPlatform(opts.platform)
       const url = required<string>(opts.url, '--url')
       emit(await apiRequest({ path: '/video-comments/latest', query: { platform, url } }))
+    },
+  },
+  {
+    name: 'video-comments-export',
+    summary: 'Download scraped comments of a completed video comment task as an XLSX spreadsheet',
+    billing: 'free (0 AI credits)',
+    options: [
+      { flags: '--task-id <id>', description: 'task ID returned by video-comments-submit (required)' },
+      { flags: '--output <path>', description: 'destination .xlsx file path (required)' },
+    ],
+    async run(opts) {
+      const taskId = encodeURIComponent(required(opts.taskId, '--task-id'))
+      const outPath = required<string>(opts.output, '--output')
+      await downloadBinaryExport({
+        path: `/video-comments/tasks/${taskId}/export`,
+        outPath,
+      })
     },
   },
   {
@@ -426,6 +477,37 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
     },
   },
   {
+    name: 'short-link-update',
+    summary: 'Update name, target URL, or creator binding on an owned short link',
+    billing: 'free (0 AI credits)',
+    options: [
+      { flags: '--id <id>', description: 'short link ID (required)' },
+      { flags: '--name <text>', description: 'updated short link label/name' },
+      { flags: '--target-url <url>', description: 'updated destination URL' },
+      { flags: '--kol-id <id>', description: 'EasyKOL creator kolId to associate' },
+      { flags: '--clear-kol', description: 'clear existing creator association (sets kolId=null)' },
+    ],
+    async run(opts) {
+      const id = encodeURIComponent(required(opts.id, '--id'))
+      if (opts.kolId !== undefined && opts.clearKol) {
+        fail(EXIT.PARAMS, 'Pass either --kol-id or --clear-kol, not both')
+      }
+      const body: Record<string, unknown> = {}
+      if (opts.name !== undefined) body.name = String(opts.name).trim()
+      if (opts.targetUrl !== undefined) body.targetUrl = String(opts.targetUrl).trim()
+      if (opts.clearKol) body.kolId = null
+      else if (opts.kolId !== undefined) body.kolId = String(opts.kolId).trim()
+      if (!Object.keys(body).length) {
+        fail(EXIT.PARAMS, 'Provide at least one field to update (--name, --target-url, --kol-id, or --clear-kol)')
+      }
+      emit(await apiRequest({
+        method: 'PATCH',
+        path: `/short-links/${id}`,
+        body,
+      }))
+    },
+  },
+  {
     name: 'short-link-stats',
     summary: 'Read UV/PV totals, 7-day UV, today UV, and 30-day click trend for a short link',
     billing: 'free (0 AI credits)',
@@ -484,6 +566,41 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
         query: { from, to },
         timeoutMs: 30_000,
       }))
+    },
+  },
+  {
+    name: 'brand-monitor-export',
+    summary: 'Export collected brand monitoring mentions as an XLSX or CSV file (up to 31 days)',
+    billing: 'free (0 AI credits)',
+    options: [
+      { flags: '--project-id <uuid>', description: 'brand monitoring project UUID (required)' },
+      { flags: '--from <date>', description: 'start date YYYY-MM-DD (required)' },
+      { flags: '--to <date>', description: 'end date YYYY-MM-DD (required)' },
+      { flags: '--output <path>', description: 'destination .xlsx or .csv file path (required)' },
+      { flags: '--format <fmt>', description: 'xlsx (default) or csv' },
+      { flags: '--platform <p>', description: 'all (default) | youtube | tiktok | instagram | twitter | reddit' },
+    ],
+    async run(opts) {
+      const projectId = encodeURIComponent(required(opts.projectId, '--project-id'))
+      const from = required<string>(opts.from, '--from')
+      const to = required<string>(opts.to, '--to')
+      const outPath = required<string>(opts.output, '--output')
+      const format = opts.format ? String(opts.format).trim().toLowerCase() : 'xlsx'
+      if (format !== 'xlsx' && format !== 'csv') {
+        fail(EXIT.PARAMS, '--format must be xlsx or csv')
+      }
+      const platform = opts.platform ? String(opts.platform).trim().toLowerCase() : undefined
+      if (
+        platform &&
+        !['all', 'youtube', 'tiktok', 'instagram', 'twitter', 'reddit'].includes(platform)
+      ) {
+        fail(EXIT.PARAMS, '--platform must be all, youtube, tiktok, instagram, twitter, or reddit')
+      }
+      await downloadBinaryExport({
+        path: `/brand-monitoring/projects/${projectId}/mentions/export`,
+        query: { from, to, format, platform },
+        outPath,
+      })
     },
   },
   {

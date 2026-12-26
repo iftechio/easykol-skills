@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.0'
+export const CLI_VERSION = '0.9.1'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -383,7 +383,7 @@ export function estimateBillablePoints(opts: CallOptions): number {
     const count = Array.isArray(body.links) ? Math.min(100, Math.max(1, body.links.length)) : 1
     return Math.round(count * 100) / 1000
   }
-  if (path === '/video-comments/tasks') return 1
+  if (path === '/video-comments/tasks') return 2
   if (path === '/video-comments/tiktok-country/unlock') {
     const batches = Math.max(1, Math.min(5, Math.floor(Number(body.batches ?? 1)) || 1))
     return batches

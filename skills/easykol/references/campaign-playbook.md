@@ -75,7 +75,7 @@ Anchor creator fee negotiations to **recent median views** (`medianPlayCount` or
 3. **Post-publish video & comment intelligence**:
    - Run `video-analysis` (0.5 credit) to verify spoken hook, visual product
      placement, and brief compliance.
-   - Run `video-comments-submit` (0.5 fetch + 0.5 insight) to extract buyer
+   - Run `video-comments-submit` (1.0 fetch, waived on snapshot reuse + 1.0 insight) to extract buyer
      objections, explicit/latent product needs, and sentiment from audience comments.
    - On TikTok placements, check or unlock commenter geography via
      `tiktok-comment-country` / `tiktok-comment-country-unlock` (1.0 credit per

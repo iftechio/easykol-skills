@@ -278,6 +278,14 @@ test('v0.9.0 Search V2 filters, custom favorites export columns, X search, and m
     '--utm-source',
     'tiktok',
   ])
+  await run([
+    'short-link-update',
+    '--id',
+    'sl_1',
+    '--name',
+    'Q1 Launch Updated',
+    '--clear-kol',
+  ])
   await run(['brand-monitors-list'])
   await run(['tiktok-shop-hot-products', '--limit', '10'])
 
@@ -303,6 +311,7 @@ test('v0.9.0 Search V2 filters, custom favorites export columns, X search, and m
   assert.ok(paths.includes('POST /external/v1/exclude-list/tasks'))
   assert.ok(paths.includes('DELETE /external/v1/exclude-list/clear?confirmClear=true'))
   assert.ok(paths.includes('POST /external/v1/short-links'))
+  assert.ok(paths.includes('PATCH /external/v1/short-links/sl_1'))
   assert.ok(paths.includes('GET /external/v1/brand-monitoring/projects'))
   assert.ok(paths.includes('GET /external/v1/tiktok-shop/hot-products?limit=10'))
 })

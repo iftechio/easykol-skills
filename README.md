@@ -72,7 +72,10 @@ Turn any campaign brief into a vetted creator shortlist across YouTube, TikTok, 
 | `tag` | Exact canonical tag recall | Explicit tags without AI rewriting (`historical` or `realtime`) | 40 / 30 |
 | `keyword` | Exact keyword recall | Explicit keywords without AI rewriting (`historical` or `realtime`) | 40 / 30 |
 
-- **Precision Filtering**: Filter by platform, creator region & language, follower range, average or median views/likes, recent publishing window, content taxonomy (`main-category` / `sub-category`), tone, format/scene tags, face-on-camera, contact availability, TikTok Shop presence, TikTok post-level product anchors (`--has-video-cart`), Amazon Partner status, and topic exclusions.
+- **Precision Filtering**: Filter by platform, creator region & language (including `--excluded-regions`), follower range, average or median views/likes, recent publishing window, content taxonomy (`main-category` / `sub-category`), tone, format/scene tags, face-on-camera / faceless (`--faceless`), voice-over / persona attributes (`--voice-over`, `--is-couple`, `--has-kids`, `--has-pets`, `--is-vertical`, `--is-lifestyle-mix`), contact availability, TikTok Shop presence, TikTok post-level product anchors (`--has-video-cart`), Amazon Partner status, and topic exclusions.
+- **X (Twitter) & Reddit Creator Search API**: Run semantic Smart or Keyword searches on X and Reddit (`x-search-pricing`, `x-search`, `x-search-result`, `x-search-history`, `x-search-project-status`, `x-search-favorite`, [guide](skills/easykol/references/x-search.md)) and save X creators directly into EasyKOL projects (`favorites-list --platform TWITTER`).
+- **Hosted Remote MCP Server (OAuth 2.1)**: Connect Claude, Cursor, Codex, VS Code, or any Streamable HTTP MCP client directly to **`https://app.easykol.com/mcp`** (81 tools with safety `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0 batch support, RFC 9728/8414/7591 discovery + PKCE `S256` OAuth 2.1 or API Key, [guide](skills/easykol/references/mcp-server.md)) with zero local installation. Also ships `.mcp.json`, `.cursor-plugin/`, `.codex-plugin/`, and `.claude-plugin/` manifests.
+- **Viral Outlier Posts, Batch Lite Audience & Campaign Ops**: Spot viral breakout posts (`creator-recent-posts --compact --min-outlier 2.5` with `outlierMultiple` vs `medianViewBaseline`), batch-vet up to 100 mixed YT/TT/IG creators at 0.1 credit/creator (`lite-audience-*`), mine video comment pain-points & TikTok commenter countries (`video-comments-*`, `tiktok-comment-country*`), manage team exclusion blocklists (`exclude-list-*`), track UTM campaign short links (`short-link*`), read brand monitoring reports (`brand-monitor*`), and inspect trending TikTok Shop products/videos (`tiktok-shop-hot-*`).
 - **Cross-Search Deduplication & Auto-Fill**: One `searchRoundId` tracks a campaign brief across multiple keywords, tags, angles, or modes. Specify `--target` and `--max-batches` to read free stored pages first and continue batch-by-batch without returning duplicate accounts.
 - **Lookalike Discovery**: Pass any reference creator URL to `similar` to find channels with comparable content and audience positioning.
 - **Competitor Research**: Reverse-search a competitor brand, product, official website/App Store link, or brief across TikTok, Instagram, and YouTube (`competitor-research-*`, [guide](skills/easykol/references/competitor-research.md)) — returns original matched posts, disclosure categories (`disclosed`, `signal`, `mention`), commercial evidence quotes, creator summaries, contact channels, project shortlisting, and the native web report link (`webUrl`).
@@ -99,7 +102,7 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 ### 4. Contact Discovery & Bulk Email Extraction
 
 - **Single-Creator Contact**: Retrieved directly alongside profile metrics via `kol`.
-- **Reverse Lookup by Email**: Find stored YouTube, TikTok, or Instagram creator accounts linked to an exact contact email (`creators-by-email`).
+- **Reverse Lookup by Email**: Find stored YouTube, TikTok, Instagram, or X (`TWITTER`) creator accounts linked to an exact contact email (`creators-by-email`).
 - **Bulk Email Extraction**: Submit mixed-platform lists of YouTube, TikTok, and Instagram profile URLs (`emails`) to asynchronously extract contacts and receive a downloadable Excel report.
 
 ### 5. Video Metrics & Tracked Placements
@@ -109,13 +112,14 @@ Evaluate whether a creator actually fits your brand before spending outreach eff
 
 ### 6. Favorites, Sharing, Excel Export & Feishu Bitable Automation
 
-- **Favorites & Read-Only Snapshots**: Create/rename EasyKOL projects, add or remove creators by stable ID, share workspace or public read-only snapshots, and export Excel files from search tasks (`search-export`, with optional `--include-emails`) or favorite lists (`favorites-export`).
+- **Favorites & Read-Only Snapshots**: Create/rename EasyKOL projects, add or remove creators by stable ID (including `TWITTER`), share workspace or public read-only snapshots, inspect custom export fields (`favorites-export-columns`), and export Excel files from search tasks (`search-export`, with optional `--include-emails`) or favorite lists (`favorites-export`, with optional `--columns` / `--columns-file`).
 - **Feishu Bitable Auto-Backfill**: Let your agent configure a native Feishu Bitable automation (via the official `lark-cli` and scoped browser device approval) so pasting or updating a creator URL in a table automatically backfills follower count, median views, and metrics into that row ([Feishu workflow guide](skills/easykol/references/feishu-workflow.md)).
 
 ### 7. Email Outreach & Connected Mailboxes
 
 Manage end-to-end creator outreach with strict authorization boundaries ([API email guide](skills/easykol/references/email.md), [web mailbox guide](skills/easykol/references/email-web.md)):
 
+- **Full Mailbox & Outreach API**: Read synced inbox messages, stats, and threads (`email-inbox-*`), trigger mailbox sync, manage saved drafts (`email-draft-*`), upload R2 attachments (`email-attachment-*`), submit idempotent bulk batches (`email-batch-*`), manage auto/follow-up send plans (`email-plans-*`), and update outreach conversation stages/tags (`email-stages-*`, `email-conversation-stage-set`).
 - **Import recipients** from a spreadsheet or email list into the web Batch Send table. See [supported columns and import steps](skills/easykol/references/email-web.md#import-a-recipient-list).
 - **Analyze and write with your own AI**. Use the creator data, sending records and synced replies from EasyKOL to prepare outreach or review responses in your own AI tool.
 - **Templates & Follow-Up Sequences**: Read, create, and update outreach templates (`{{nickname}}`) and multi-stage automated follow-up schedules via `/external/v1/email`.

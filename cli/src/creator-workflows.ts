@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import type { CommandDef, OptionDef } from './commands'
-import { apiRequest, emit, EXIT, fail, required } from './core'
+import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
 
 const projectId = { flags: '--project-id <id>', description: 'EasyKOL project ID (required)' }
 const projectScope = { flags: '--scope <scope>', description: 'own (default) | workspace (active team administrators, shared summaries only)' }
@@ -88,11 +89,11 @@ export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
     name: 'favorites-list',
     summary: 'List the favorite creators in an owned project',
     options: [projectId, ...page,
-      { flags: '--platform <name>', description: 'TIKTOK, YOUTUBE or INSTAGRAM' }],
+      { flags: '--platform <name>', description: 'TIKTOK, YOUTUBE, INSTAGRAM or TWITTER' }],
     async run(opts) {
       const platform = opts.platform?.toUpperCase()
-      if (platform && !['TIKTOK', 'YOUTUBE', 'INSTAGRAM'].includes(platform)) {
-        fail(EXIT.PARAMS, '--platform must be TIKTOK, YOUTUBE or INSTAGRAM')
+      if (platform && !['TIKTOK', 'YOUTUBE', 'INSTAGRAM', 'TWITTER'].includes(platform)) {
+        fail(EXIT.PARAMS, '--platform must be TIKTOK, YOUTUBE, INSTAGRAM or TWITTER')
       }
       emit(await apiRequest({ path: `${projectPath(opts)}/creators`, query: {
         limit: opts.limit, cursor: opts.cursor, platform,
@@ -143,19 +144,48 @@ export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
     },
   }),
   workflow({
+    name: 'favorites-export-columns',
+    summary: 'List all supported column keys and default EN/ZH labels for custom favorites Excel exports',
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: '/favorites/export-columns' }))
+    },
+  }),
+  workflow({
     name: 'favorites-export',
-    summary: 'Start the web’s personal favorites Excel export for one project',
+    summary: 'Start the web’s personal favorites Excel export for one project (supports optional custom columns)',
     options: [
       projectId,
       { flags: '--days <n>', description: 'export range, 1, 7 or 30 days (required)' },
       { flags: '--lang <name>', description: 'en or zh (default en)' },
+      { flags: '--columns <json>', description: 'optional JSON array of {key, label?} objects to select/order export columns' },
+      { flags: '--columns-file <path>', description: 'optional JSON file or - for stdin containing columns array' },
     ],
     async run(opts) {
       const recentDays = Number(required(opts.days, '--days'))
       if (![1, 7, 30].includes(recentDays)) fail(EXIT.PARAMS, '--days must be 1, 7 or 30')
       if (opts.lang && !['en', 'zh'].includes(opts.lang)) fail(EXIT.PARAMS, '--lang must be en or zh')
+      if (opts.columns !== undefined && opts.columnsFile !== undefined) {
+        fail(EXIT.PARAMS, 'Pass either --columns or --columns-file, not both')
+      }
+      let columns: unknown
+      if (opts.columns !== undefined || opts.columnsFile !== undefined) {
+        const raw = opts.columns !== undefined
+          ? String(opts.columns)
+          : opts.columnsFile === '-'
+            ? await readStdin()
+            : readFileSync(String(opts.columnsFile), 'utf8')
+        try {
+          columns = JSON.parse(raw)
+        } catch (err: any) {
+          fail(EXIT.PARAMS, `Invalid JSON in columns: ${err?.message || String(err)}`)
+        }
+        if (!Array.isArray(columns) || columns.length === 0) {
+          fail(EXIT.PARAMS, 'columns must be a non-empty JSON array of {key, label?} objects')
+        }
+      }
       emit(await apiRequest({ method: 'POST', path: `${projectPath(opts)}/exports`, body: {
-        recentDays, lang: opts.lang,
+        recentDays, lang: opts.lang, ...(columns ? { columns } : {}),
       }, timeoutMs: 30_000 }))
     },
   }),

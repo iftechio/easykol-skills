@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.8.0'
+export const CLI_VERSION = '0.9.0'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -316,6 +316,10 @@ export function isBillableApiCall(opts: CallOptions): boolean {
     const body = opts.body as { maxCostPoints?: unknown } | undefined
     return body?.maxCostPoints !== 0
   }
+  if (path === '/exclude-list/tasks') {
+    const body = opts.body as { crawlerLineNumbers?: unknown } | undefined
+    return Array.isArray(body?.crawlerLineNumbers) && body.crawlerLineNumbers.length > 0
+  }
 
   return (
     path === '/similar' ||
@@ -326,9 +330,14 @@ export function isBillableApiCall(opts: CallOptions): boolean {
     path === '/fake-followers' ||
     path === '/ai-video-analysis' ||
     path === '/competitor-research/runs' ||
+    path === '/x-search/search' ||
+    path === '/x-search/reddit/page' ||
     path === '/creators/recent-posts' ||
     path === '/creators/by-email' ||
     path === '/email/draft' ||
+    path === '/lite-audience/batches' ||
+    path === '/video-comments/tasks' ||
+    path === '/video-comments/tiktok-country/unlock' ||
     path === '/source-discovery' ||
     path === '/source-discovery/tasks' ||
     path === '/full-discovery' ||
@@ -365,6 +374,26 @@ export function estimateBillablePoints(opts: CallOptions): number {
 
   if (path === '/email/check') return body.maxCostPoints === 0 ? 0 : 0.01
   if (path === '/email/draft') return 0.05
+  if (path === '/x-search/search') {
+    return body.platform === 'reddit' ? 2 : 1
+  }
+  if (path === '/x-search/reddit/page') return 1
+  if (path === '/x-search/reddit/export') return 0
+  if (path === '/lite-audience/batches') {
+    const count = Array.isArray(body.links) ? Math.min(100, Math.max(1, body.links.length)) : 1
+    return Math.round(count * 100) / 1000
+  }
+  if (path === '/video-comments/tasks') return 1
+  if (path === '/video-comments/tiktok-country/unlock') {
+    const batches = Math.max(1, Math.min(5, Math.floor(Number(body.batches ?? 1)) || 1))
+    return batches
+  }
+  if (path === '/exclude-list/tasks') {
+    const count = Array.isArray(body.crawlerLineNumbers)
+      ? Math.min(1000, body.crawlerLineNumbers.length)
+      : 0
+    return Math.round(count * 100) / 1000
+  }
   if (path === '/creators/recent-posts') return 0.1
   if (path === '/creators/by-email') {
     const limit = Math.max(1, Math.min(20, Math.floor(Number(body.limit ?? 20)) || 20))
@@ -560,7 +589,7 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
     headers: {
       ...authorization,
       ...budgetHeaders,
-      'content-type': 'application/json',
+      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     // Fetch can forward custom authentication headers across origins.

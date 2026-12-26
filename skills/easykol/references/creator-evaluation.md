@@ -79,8 +79,11 @@ filter, unless the API explicitly supports that filter.
 
 Use `creator-recent-posts --url <profile-url>` to read the stored recent works for
 one YouTube, TikTok, or Instagram creator. The default is 20 items, with up to 60
-via `--limit`, and an optional `--content-type videos|shorts|reels` filter when
-you only want YouTube long-form videos, YouTube Shorts, or Instagram Reels. A
+via `--limit`, optional `--content-type videos|shorts|reels`, `--compact` (truncates
+long captions/titles to 140 chars to save context tokens), and `--min-outlier <n>`
+(filters to viral outlier posts whose views are at least `n × medianViewBaseline`,
+e.g. `--min-outlier 2.5`). Each returned item includes `outlierMultiple` relative
+to `medianViewBaseline`. A
 successful query costs 0.1 AI credits, including an empty result for a profile
 found in inventory. Failed queries do not charge. Report the actual charge from
 `billing.chargedPoints`. Show the available publication dates and the profile
@@ -90,6 +93,19 @@ inventory does not establish inactivity. When a quick live sample of up to 12
 public posts is enough (or when querying Threads, Reddit, Facebook, or LinkedIn
 company posts), consider the 0-credit [Social Data API](social-data.md). Use
 [creator lookup](creator-lookup.md) for URL formats and response details.
+
+### Video Comment Mining & TikTok Commenter Geography
+
+- Run `video-comments-precheck --platform <TIKTOK|YOUTUBE|INSTAGRAM> --url <video-url>`
+  for free to check shared snapshot availability and estimated cost.
+- Run `video-comments-submit --platform <...> --url <video-url> [--idempotency-key <key>]`
+  (0.5 AI credit comment fetch, free when reusing a fresh shared snapshot + 0.5 AI
+  credit structured insight) and poll `video-comments-get --task-id <id>` (0 credits)
+  to read overall sentiment, buyer pain points, explicit/latent needs, and
+  representative comments.
+- For TikTok videos, read `tiktok-comment-country --video-id <numeric-id>` for free
+  or unlock regional commenter percentages via `tiktok-comment-country-unlock --video-id <id> --batches <1..5>`
+  (1.0 AI credit per 100 commenters).
 
 ## Contact lookup
 

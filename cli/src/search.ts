@@ -180,6 +180,9 @@ export function searchInput(opts: any) {
     (!Number.isInteger(lastPublishedDays) || lastPublishedDays < 1 || lastPublishedDays > 3650)
   )
     fail(EXIT.PARAMS, '--last-published-days must be an integer from 1 to 3650')
+  if (opts.faceOnCamera && opts.faceless)
+    fail(EXIT.PARAMS, 'Pass either --face-on-camera or --faceless, not both')
+  const faceOnCamera = opts.faceOnCamera ? true : opts.faceless ? false : undefined
   return JSON.parse(
     JSON.stringify({
       searchMode,
@@ -190,6 +193,7 @@ export function searchInput(opts: any) {
       locale: opts.locale,
       batchCount,
       regions: list(opts.regions),
+      excludedRegions: list(opts.excludedRegions),
       languages: list(opts.languages),
       minSubscribers: number(opts.minSubscribers, '--min-subscribers'),
       maxSubscribers: number(opts.maxSubscribers, '--max-subscribers'),
@@ -213,7 +217,13 @@ export function searchInput(opts: any) {
       isAmzPartner: opts.isAmzPartner,
       gender: opts.gender,
       ...taxonomyFilters(opts),
-      faceOnCamera: opts.faceOnCamera ? true : undefined,
+      faceOnCamera,
+      voiceOver: opts.voiceOver ? true : undefined,
+      isCouple: opts.isCouple ? true : undefined,
+      hasKids: opts.hasKids ? true : undefined,
+      hasPets: opts.hasPets ? true : undefined,
+      isVertical: opts.isVertical ? true : undefined,
+      isLifestyleMix: opts.isLifestyleMix ? true : undefined,
       lastPublishedDays,
       useVisualScreening: opts.visual ? true : undefined,
       productRequirements: opts.product
@@ -252,6 +262,10 @@ const inputOptions: OptionDef[] = [
   {
     flags: '--regions <list>',
     description: 'creator country codes, comma separated',
+  },
+  {
+    flags: '--excluded-regions <list>',
+    description: 'exclude creator ISO Alpha-2 country codes, comma separated',
   },
   {
     flags: '--languages <list>',
@@ -300,6 +314,13 @@ const inputOptions: OptionDef[] = [
   { flags: '--tones <list>', description: `include any, comma separated (empty string clears suggestions): ${tones.join(' | ')}` },
   { flags: '--tone-exclude <list>', description: `exclude tones, comma separated: ${tones.join(' | ')}` },
   { flags: '--face-on-camera', description: 'require a creator who appears on camera (2x)' },
+  { flags: '--faceless', description: 'require a faceless/non-face creator (faceOnCamera=false, 2x)' },
+  { flags: '--voice-over', description: 'require voice-over / spoken narration' },
+  { flags: '--is-couple', description: 'filter for couple / partner creator accounts' },
+  { flags: '--has-kids', description: 'filter for parenting / family creators with kids' },
+  { flags: '--has-pets', description: 'filter for creators featuring pets' },
+  { flags: '--is-vertical', description: 'filter for focused single-niche vertical creators' },
+  { flags: '--is-lifestyle-mix', description: 'filter for multi-topic lifestyle creators' },
   { flags: '--format-tags <list>', description: `comma-separated formats or exact website labels (empty string clears suggestions): ${formatCodes.join(' | ')}` },
   { flags: '--scene-tags <list>', description: `comma-separated scenes or exact website labels (empty string clears suggestions): ${sceneCodes.join(' | ')}` },
   {

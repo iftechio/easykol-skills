@@ -17,9 +17,9 @@ Run all supported project reads, writes, shares, and exports through `api.cjs`
 instead of scraping the web app. Whenever a command returns a clickable web or
 share URL, include it in your reply so the user can open it in one hop for
 visual inspection.
-The API favorites lists, shares and Excel exports cover YouTube, TikTok and
-Instagram. Use the [X Smart Search page](search-workflow.md#x-twitter-creator-search)
-to save X creators to a project.
+The API favorites lists, shares and Excel exports cover YouTube, TikTok,
+Instagram, and X (`TWITTER`). You can also save X discovery results directly via
+`x-search-favorite` ([X search API](x-search.md)).
 
 - `favorites-projects` and `favorites-project --project-id <id>` default to `--scope own`. Keep the same scope when paging with `--cursor`.
 - Active team administrators can use `favorites-projects --scope workspace` and `favorites-project --scope workspace --project-id <id>` for summaries of active projects shared with their team. The response must confirm `scope=workspace`. Descriptions are withheld. A shared summary grants no access to private tasks, creator lists or writes. If access is denied, report that outcome without retrying under a different scope.
@@ -29,7 +29,7 @@ to save X creators to a project.
 - Use `favorites-add` or `favorites-remove` with `--project-id <id> --kol-ids <id,id>`. Use the stable EasyKOL creator IDs returned by the API. Each request accepts up to 100 IDs. Report per-creator status. Existing NO and Superlike ratings are preserved when adding. Removing clears the favorite status for the selected creator in that project.
 - A project can include searches or other work. Confirm the exact project and the user's intent to delete the project before using `favorites-delete --project-id <id> --confirm-delete`. EasyKOL protects the default project.
 - `favorites-share --project-id <id> --scope workspace` creates a read-only snapshot for active members of the owner's enterprise. Recipients read it using `favorites-shared --share-key <key>` with their EasyKOL identity. Pass `nextOffset` as `--offset` for additional pages. Use `--scope public` only when the user requests public access and return the browser URL. Public pages contain creator names, handles and platforms. `--scope off` revokes the share. The default expiry is 7 days. Set or refresh the scope to capture the current favorites again.
-- `favorites-export --project-id <id> --days 7 --lang en` starts the standard EasyKOL personal favorites Excel export for that project. Ask for the period if unclear (1, 7 or 30 days). The export uses the account's web export columns. Keep the returned `taskId` and use `favorites-export-result --project-id <id> --task-id <id>` to get its status and download URL. While the export is pending, keep checking that same task. Share downloads only with the intended recipient. Export and status reads cost 0 AI credits. For the website search result export, project pending review, NO or Superlike categories, or enterprise collection details, use the corresponding website workflow.
+- `favorites-export-columns` lists all valid column keys and default EN/ZH headers. `favorites-export --project-id <id> --days 7 --lang en [--columns '<json>']` starts the personal favorites Excel export for that project. Pass optional `--columns` (e.g. `[{"key":"platformAccount","label":"Handle"},{"key":"kolEmail"}]`) to pick/order columns and keep custom labels verbatim; omit `--columns` for the full default workbook. Ask for the period if unclear (1, 7 or 30 days). Keep the returned `taskId` and use `favorites-export-result --project-id <id> --task-id <id>` to get its status and download URL. While the export is pending, keep checking that same task. Share downloads only with the intended recipient. Export and status reads cost 0 AI credits. For the website search result export, project pending review, NO or Superlike categories, or enterprise collection details, use the corresponding website workflow.
 
 ## Standalone fake-follower report
 
@@ -42,3 +42,17 @@ Explain the evidence according to `sampleSource`. TikTok samples followers, Inst
 - Use `search-v2 --platform TIKTOK --has-video-cart` or `similar --url <tiktok-profile> --has-video-cart` when the user wants creators with stored TikTok product anchors. Search V2 quotes the advanced-filter price and settles through its normal per-batch billing. Similar uses its normal billing and filters its existing shortlist, so result counts may be lower. Before starting a paid similar search with this flag, the helper checks deployment support via a free quota read. Require `hasVideoCart: true` on returned creators before reporting a verified anchor.
 - Use `tiktok-cart --url <tiktok-profile>` to check the most recent stored posts, up to 60. A successful check costs 0.1 AI credits. Failed requests cost zero. Report `billing.chargedPoints` and the scan size at `cartEvidence.scannedCount`. `cartEvidence.hasVideoCart: true` means the sample contains explicit product-anchor evidence. `null` means the stored sample cannot establish whether a cart exists. These checks use stored posts. Treat product availability and current cart state as unknown.
 - `--has-tk-shop` is the separate account storefront filter. A store, an ad flag, or a product name in a caption does not establish that the post contains a product anchor.
+
+## Account / team exclusion blocklists, campaign short links, brand monitoring & TikTok Shop catalogs
+
+- **Exclusion blocklists (`0 AI credits` for local/inventory URLs)**:
+  - `exclude-list-stats` reads current exclusion counts by platform.
+  - `exclude-list-preview --links <url1,url2,...>` checks free local/inventory matches vs optional crawler shortlinks.
+  - `exclude-list-add --links <url1,url2,...>` adds up to 1,000 creators to your account/team blocklist so future searches automatically skip them (`exclude-list-task --task-id <id>` polls task progress).
+  - `exclude-list-clear --confirm-clear` clears the blocklist only after explicit user confirmation.
+- **Campaign UTM short links (`0 AI credits`)**:
+  - `short-links-list`, `short-link-create --name <label> --target-url <url> [--kol-id <id>] [--utm-source ...]`, `short-link-stats --id <id>` (UV/PV, 7-day UV, today UV, 30-day trend), and `short-link-delete --id <id> --confirm-delete`.
+- **Brand monitoring reads (`0 AI credits`)**:
+  - `brand-monitors-list` lists owned monitoring projects; `brand-monitor-report --project-id <uuid> --from <YYYY-MM-DD> --to <YYYY-MM-DD>` reads daily mention metrics, topics, and events for up to 31 days.
+- **TikTok Shop trending catalogs (`0 AI credits`)**:
+  - `tiktok-shop-hot-videos [--limit 20]` and `tiktok-shop-hot-products [--limit 20]` return trending TikTok Shop commerce videos and 28-day GMV/sales product benchmarks.

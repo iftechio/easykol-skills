@@ -1,0 +1,13 @@
+{
+  "name": "easykol",
+  "version": "0.9.0",
+  "description": "EasyKOL influencer & creator marketing, multi-mode discovery, viral outlier detection, 0.1-credit batch audience triage, 8-platform 0-credit Social Data API, Remote MCP, and outreach mailbox skill",
+  "author": {
+    "name": "EasyKOL",
+    "url": "https://easykol.com"
+  },
+  "homepage": "https://easykol.com/skills",
+  "license": "MIT",
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}

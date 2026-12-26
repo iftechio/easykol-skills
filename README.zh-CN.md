@@ -68,7 +68,10 @@
 | `tag` | 指定标准标签召回 | 按明确标签检索，不改写（支持 `historical` / `realtime`） | 40 / 30 |
 | `keyword` | 指定精确关键词召回 | 按明确关键词检索，不改写（支持 `historical` / `realtime`） | 40 / 30 |
 
-- **精细化筛选**：支持平台、地区、语言、粉丝区间、均播/中位数播放或点赞、近期活跃天数、内容分类（一级/二级类目）、内容风格与场景标签、是否真人出镜、有联系方式、TikTok Shop 橱窗、TikTok 视频挂车锚点（`--has-video-cart`）、Instagram 亚马逊联盟标识及排除词。
+- **精细化筛选**：支持平台、地区（含排除地区 `--excluded-regions`）、语言、粉丝区间、均播/中位数播放或点赞、近期活跃天数、内容分类（一级/二级类目）、内容风格与场景标签、出镜/不出镜（`--faceless`）、配音与人设属性（`--voice-over`、`--is-couple`、`--has-kids`、`--has-pets`、`--is-vertical`、`--is-lifestyle-mix`）、有联系方式、TikTok Shop 橱窗、TikTok 视频挂车锚点（`--has-video-cart`）、Instagram 亚马逊联盟标识及排除词。
+- **X (Twitter) 与 Reddit 搜达人 API**：通过 `x-search-pricing`、`x-search`、`x-search-result`、`x-search-history`、`x-search-project-status`、`x-search-favorite` 直接检索 X / Reddit 达人并收藏到项目（详见 [X 搜达人 API 文档](skills/easykol/references/x-search.md)），支持 `favorites-list --platform TWITTER`。
+- **Hosted Remote MCP Server（OAuth 2.1）**：支持在 Claude、Cursor、Codex、VS Code 等客户端零安装直连 **`https://app.easykol.com/mcp`**（暴露 81 个带安全 `annotations` 的工具与 4 个 0 积分 MCP `resources`，支持 JSON-RPC 2.0 批量请求、RFC 9728/8414/7591 自动发现 + PKCE `S256` 一键授权或 API Key，并内置 `.mcp.json`、`.cursor-plugin/`、`.codex-plugin/` 与 `.claude-plugin/` 多端清单，详见 [Remote MCP 接入文档](skills/easykol/references/mcp-server.md)）。
+- **爆款异常值识别、批量轻度受众与全链路运营 API**：`creator-recent-posts` 支持返回 `medianViewBaseline` 与单帖爆款倍数 `outlierMultiple`（支持 `--compact` 省 Token 与 `--min-outlier 2.5` 只看爆款），支持 0.1 积分/人的 100 人跨平台批量超轻度受众初筛（`lite-audience-*`）、视频评论痛点挖掘与 TikTok 评论者国家分布（`video-comments-*`、`tiktok-comment-country*`）、账号/团队去重黑名单（`exclude-list-*`）、UTM 转化追踪短链（`short-link*`）、品牌舆情报告读取（`brand-monitor*`）及 TikTok Shop 热销商品/带货视频榜（`tiktok-shop-hot-*`）。
 - **同一需求跨轮去重与自动补人**：自动维护 `searchRoundId`，同一需求换关键词、标签、模式或补充方向时自动排除已交付账号；配合 `--target` 与 `--max-batches` 先免费读完已有分页，人数不足时按预算逐批补足，绝不放宽硬条件。
 - **相似达人推荐（Lookalike）**：提供任意对标达人主页链接，通过 `similar` 异步挖掘同类型相似创作者。
 - **按竞品反查合作达人（Competitor Research）**：输入竞品品牌、产品词、官网/应用商店链接或 Brief，反查 TikTok、Instagram、YouTube 上的相关作品（`competitor-research-*`，详见 [按竞品文档](skills/easykol/references/competitor-research.md)），直接返回原帖链接、公开合作/合作迹象/普通提及分类、商业证据原文、达人汇总、联系方式核查、一键加入项目以及网页报告直达链接（`webUrl`），与网页版同价（10 / 20 / 30 AI 积分）。
@@ -98,7 +101,7 @@
 ### 4. 联系方式获取与批量提邮箱
 
 - **单达人邮箱**：查询达人档案（`kol`）时自动带出主页可见邮箱，无需重复发起批量提邮。
-- **邮箱反查达人**：输入完整邮箱（`creators-by-email`），精准匹配库存中关联的 YouTube / TikTok / Instagram 达人账号。
+- **邮箱反查达人**：输入完整邮箱（`creators-by-email`），精准匹配库存中关联的 YouTube / TikTok / Instagram / X (`TWITTER`) 达人账号。
 - **跨平台批量提取邮箱**：传入一批 YouTube、TikTok、Instagram 主页链接（`emails`），异步提取并生成可下载的 Excel 联系方式表格。
 
 ### 5. 视频指标查询与已跟踪投放读取
@@ -108,7 +111,7 @@
 
 ### 6. 项目收藏、快照分享、Excel 导出与飞书多维表格自动回填
 
-- **收藏夹与导出**：创建/重命名 EasyKOL 项目，批量添加/移除收藏达人，生成企业内或公开的只读分享快照，一键导出搜索结果或收藏夹 Excel（搜索导出支持按需附加 `--include-emails`）。
+- **收藏夹与自定义列导出**：创建/重命名 EasyKOL 项目，批量添加/移除收藏达人（含 `TWITTER`），生成企业内或公开的只读分享快照，通过 `favorites-export-columns` 查询全部可选字段，并在 `favorites-export` 中传入 `--columns` / `--columns-file` 自定义导出列顺序和表头（搜索导出支持 `--include-emails`）。
 - **飞书多维表格自动回填**：通过官方 `lark-cli` 与 EasyKOL 浏览器安全授权，帮你在飞书多维表格中配置自动化流程 —— 只要粘贴或修改达人主页链接，表格自动回填粉丝数、播放量中位数等指标到当前行，且自动检测已有冲突流程（详见 [飞书自动化指南](skills/easykol/references/feishu-workflow.md)）。
 
 ### 7. 达人邮件建联与邮箱工作流
@@ -117,6 +120,7 @@
 
 - 打开「邮件群发 → 批量发送」，把每行一个邮箱贴到收件人表格的邮箱列，或从 Excel 复制「昵称、邮箱、达人主页链接」三列，省略表头。检查邮箱、重复项和人数后再进入发送流程。详见 [名单导入步骤](skills/easykol/references/email-web.md#import-a-recipient-list)。
 - EasyKOL 提供达人数据、发信和已同步的回信。使用自己的 AI 起草邀约、总结回信或准备回复。
+- **完整邮箱管理 API**：支持同步收件箱、查询消息/统计/会话线程（`email-inbox-*`）、草稿箱 CRUD 乐观锁（`email-draft-*`）、附件上传与管理（`email-attachment-*`）、幂等批量群发与回执（`email-batch-*`）、自动发信/跟进计划查询与取消（`email-plans-*`）以及建联阶段/标签管理（`email-stages-*`、`email-conversation-stage-set`）。
 - **模板与自动跟进**：通过 `/external/v1/email` 查询、创建和更新建联模板（支持 `{{nickname}}` 变量）及多阶段自动跟进序列，管理已连接发件箱、单封发送与发件记录。
 - **个性化群发与收件箱**：结合已登录的 EasyKOL 网页端完成个性化批量发信、查看发送计划进度、查询打开率/回复率统计、处理收件箱回复及完成邮箱 OAuth 授权。
 - **草稿与实发严格隔离**：“写一版看看”“后面要群发”只产出本地草稿，不改动线上模板或触发发送；真实发信、修改已排期跟进均需核验用户明确授权，发送状态不明确时绝不自动重发。

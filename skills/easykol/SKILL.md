@@ -10,9 +10,12 @@ description: >-
   check creator/video metrics or recent posts, query public profiles/posts across
   the 8 supported platforms, verify TikTok video-cart (小黄车) evidence, look up
   creator contact emails or reverse-lookup by email (邮箱反查), run Lite or full
-  audience demographics or fake-follower (假粉) audits, manage/share/export
-  favorites lists, check/draft/negotiate/send outreach emails with authorization,
-  or backfill Feishu Bitable creator metrics.
+  audience demographics or fake-follower (假粉) audits, mine video comment
+  pain-points or TikTok commenter geography, manage account exclusion blocklists
+  or UTM campaign short links, read brand monitoring mentions or TikTok Shop
+  trending products/videos, manage/share/export favorites lists, check/draft/
+  negotiate/send outreach emails with authorization, or backfill Feishu Bitable
+  creator metrics.
 metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easykol.com/settings/api-docs"}}
 ---
 # EasyKOL
@@ -68,17 +71,19 @@ copy when requested.
 | User goal | Start here |
 |---|---|
 | Find creators by brief, keyword, tag or a similar account. Continue a search or export results. | [Creator discovery and search results](references/search-workflow.md) |
-| Search X (Twitter) for creators or save X results to a project. | [X Smart Search on the website](references/search-workflow.md#x-twitter-creator-search) |
+| Search X (Twitter) or Reddit creators, check history, and save X results into projects via API. | [X (Twitter) and Reddit creator search API](references/x-search.md) |
+| Connect via hosted Remote MCP Server (`https://app.easykol.com/mcp`, OAuth 2.1 or API Key) with zero local install. | [Hosted Remote MCP Server](references/mcp-server.md) |
 | Reverse-search competitor brand or product collaborations across TikTok, Instagram and YouTube (按竞品), with original posts and disclosure classification. | [Competitor research](references/competitor-research.md) |
 | Query live public profiles, bio contacts, and up to 12 recent works at **0 AI credits** across **8 platforms** (YouTube, Instagram, TikTok, X, Threads, Reddit, Facebook, LinkedIn). | [8-platform 0-credit Social Data API](references/social-data.md) |
 | Collect creators from platform keywords, hashtags, sounds, followers or following, or start a background full crawl. | [Crawler workflows](references/crawlers.md) |
-| Profile a creator, check up to 60 stored recent posts, find an email from a profile or find profiles from an email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
+| Profile a creator, check up to 60 stored recent posts (with viral `outlierMultiple`, `--compact`, and `--min-outlier`), find an email from a profile or find profiles from an email, or review a video. | [Creator profiles, contacts and video](references/creator-evaluation.md) |
+| Run an end-to-end campaign playbook (2-pass discovery, viral outlier vetting, 0.1-credit batch audience triage, CPV/CPM fee benchmarking, UTM short links, and post-publish comment QC). | [Influencer campaign SOP & pricing playbook](references/campaign-playbook.md) |
 | Check whether a creator's actual work meets a campaign brief. | [Creator match review](references/creator-match-review.md) |
-| Run independent **Lite Audience** screening for TikTok, Instagram or YouTube (轻度／超轻度受众分析). | [Lite Audience web workflow](references/lite-audience.md) |
-| Get a full audience report with demographic and suspected fake-follower estimates. | [Full audience analysis](references/creator-evaluation.md#audience-analysis) |
-| Manage favorites, shared lists, standalone fake-follower reports or TikTok Shop product anchors. | [Creator workflows](references/creator-workflows.md) |
+| Run **Lite Audience** batch screening for up to 100 mixed TikTok, Instagram or YouTube profiles via API (`lite-audience-*`) or website (`0.1` AI credit/uncached creator). | [Lite Audience batch triage](references/lite-audience.md) |
+| Get a full audience report with demographic and suspected fake-follower estimates, or mine video comment sentiment/pain-points (`video-comments-*`) & TikTok commenter geography (`tiktok-comment-country*`). | [Full audience analysis](references/creator-evaluation.md#audience-analysis) |
+| Manage favorites, shared lists, custom exports, exclusion blocklists (`exclude-list-*`), UTM campaign short links (`short-link*`), brand monitoring reads (`brand-monitor*`), or TikTok Shop hot catalogs (`tiktok-shop-hot-*`). | [Creator workflows](references/creator-workflows.md) |
 | Check an outreach email for risks, generate a personalized draft, analyze a reply, or prepare a counteroffer. | [Pre-send checks](references/email.md#check-an-email-before-sending), [personalized drafts](references/email.md#write-personalized-outreach), and [reply analysis and negotiation](references/email.md#analyze-a-reply-and-prepare-a-counteroffer) |
-| Manage templates or follow-ups, or send one reviewed email or reply through the API. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
+| Manage templates, follow-ups, inbox threads/messages/sync, saved drafts, attachments, conversation stages, or send single/bulk authorized email through the API. | [Outreach workflow](references/outreach-workflow.md) and [email API commands](references/email.md) |
 | Bind a mailbox, import recipients, schedule or send a batch, or monitor send plans and synced replies. | [Email web workflow](references/email-web.md) |
 | Read saved placement metrics or automate a Feishu Bitable. | [Tracked placements](references/tracked-videos.md) or [Feishu workflow](references/feishu-workflow.md) |
 

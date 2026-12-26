@@ -4,6 +4,66 @@ The production API host is `https://app.easykol.com`. All examples require the
 account's API key and bound email. Paths without a version prefix below use
 `/external/v1`.
 
+## Hosted Remote MCP Server (OAuth 2.1)
+
+Connect Streamable HTTP MCP clients directly to `https://app.easykol.com/mcp`
+(81 tools with behavior `annotations`, 4 zero-credit MCP `resources`, JSON-RPC 2.0
+batch support, covering `list_workspaces`, quota/budget, 8-platform social data,
+V2 discovery, X/Reddit search, competitor research, viral outlier posts, batch Lite
+Audience triage, video comment mining, exclusion blocklists, UTM short links, brand
+monitoring, TikTok Shop hot catalogs, audience/fake-follower audits, favorites/custom
+exports, and full mailbox workflows). Supports RFC 9728 /
+RFC 8414 / RFC 7591 OAuth 2.1 (`/.well-known/oauth-protected-resource`,
+`/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`,
+`/oauth/token`) with PKCE `S256` and refresh rotation, or API Key headers.
+
+See [Hosted Remote MCP Server](../skills/easykol/references/mcp-server.md).
+
+## Batch Lite Audience, Comment Mining, Blocklists, Short Links, Brand Monitoring & TikTok Shop API
+
+| Method and full path | Purpose | Billing |
+|---|---|---|
+| `POST /external/v1/lite-audience/preview` | Preview & quote up to 100 mixed YT/TT/IG profiles (`lite-audience-preview`). | Free |
+| `POST /external/v1/lite-audience/batches` | Submit batch Lite Audience triage (`tier1_western` / `latam` / `sea` / `global`, `lite-audience-submit`). | 0.1 AI credit / uncached creator |
+| `GET /external/v1/lite-audience/batches` & `GET /batches/:batchId` & `GET /batches/:batchId/export` | List, poll, or export XLSX for Lite Audience batches (`lite-audience-list`, `lite-audience-get`, `lite-audience-export`). | Free |
+| `POST /external/v1/video-comments/pre-check` & `POST /tasks` | Pre-check or submit idempotent video comment scraping + AI pain-point/sentiment analysis (`video-comments-precheck`, `video-comments-submit`). | 0.5 fetch + 0.5 insight |
+| `GET /external/v1/video-comments/tasks/:taskId` & `GET /latest` & `GET /tasks/:taskId/export` | Poll comment insight task, read latest completed insight, or export comments XLSX (`video-comments-get`, `video-comments-latest`). | Free |
+| `GET /external/v1/video-comments/tiktok-country` & `POST /tiktok-country/unlock` | Read or unlock TikTok commenter country distribution in batches of 100 (`tiktok-comment-country`, `tiktok-comment-country-unlock`). | Read free; unlock 1.0 credit / 100 commenters |
+| `GET /external/v1/exclude-list/stats`, `POST /preview`, `POST /tasks`, `GET /tasks/:taskId`, `DELETE /clear` | Inspect, preview, upload (up to 1,000 URLs), poll, or clear account/team creator exclusion blocklist (`exclude-list-*`). | Free for local/inventory URLs |
+| `GET/POST /external/v1/short-links`, `PATCH/DELETE /short-links/:id`, `GET /short-links/:id/stats` | Manage UTM campaign conversion tracking short links and 30-day UV/PV click trends (`short-link*`). | Free |
+| `GET /external/v1/brand-monitoring/projects`, `GET /projects/:id/report`, `GET /projects/:id/mentions/export` | List owned brand monitoring projects, read daily mention reports (up to 31 days), or export CSV/XLSX (`brand-monitor*`). | Free |
+| `GET /external/v1/tiktok-shop/hot-videos` & `GET /hot-products` | List trending TikTok Shop commerce videos and 28-day GMV/sales products (`tiktok-shop-hot-*`). | Free |
+
+## X (Twitter) & Reddit Smart Search API
+
+| Method and full path | Purpose | Billing |
+|---|---|---|
+| `GET /external/v1/x-search/pricing` | Query live AI credit pricing and remaining free-trial allowance (`x-search-pricing`). | Free |
+| `POST /external/v1/x-search/search` | Run semantic Smart or Keyword X/Reddit search with canonical filters (`accountCountries`, `languages`, `minFollowers`, `maxFollowers`, `minViews`, `maxViews`, `viewMetric`, `hasEmail`, `verifiedOnly`, `publicOnly`, `days`, `limit`) and idempotent `requestId` (`x-search`). | Quoted AI credits |
+| `POST /external/v1/x-search/search/result` | Read a saved search result by original `requestId` (`x-search-result`). | Free |
+| `GET /external/v1/x-search/history` & `GET /external/v1/x-search/history/:requestId` | List recent searches or read one saved search detail (`x-search-history`). | Free |
+| `POST /external/v1/x-search/project-status` | Check project favorite status for creators from authorized X searches (`x-search-project-status`). | Free |
+| `POST /external/v1/x-search/project-favorite` | Save or update X creators in an owned EasyKOL favorites project (`x-search-favorite`). | Free |
+
+See [X (Twitter) and Reddit Creator Search API](../skills/easykol/references/x-search.md).
+
+## Mailbox, Drafts, Attachments, Bulk Batches & Stages API
+
+Extends `/external/v1/email/*` with synced inbox reads/stats/sync/threads
+(`GET /inbox/messages`, `GET /inbox/messages/:messageId`, `GET /inbox/stats`,
+`POST /inbox/sync`, `GET /inbox/threads`, `GET /inbox/threads/detail`), saved
+drafts with optimistic locking (`GET/POST /drafts`, `GET/DELETE /drafts/:id`),
+base64 R2 attachments (`POST /attachments`, `GET/DELETE /attachments/:id`),
+idempotent bulk batches (`POST /batches`, `GET /batches/:requestId`,
+`GET /batches/stat`, `GET /batches/status-stats`), plan listing/cancellation
+(`POST /plans/list`, `POST /plans/:planId/cancel`, `POST /plans/cancel-many`),
+and outreach conversation stages (`GET/POST /stages`, `PATCH/DELETE /stages/:id`,
+`PUT /conversations/stage`). Also adds `GET /external/v1/favorites/export-columns`
+and custom `columns` on `POST /external/v1/favorites/:projectId/exports`.
+
+See [Email API reference](../skills/easykol/references/email.md) and
+[Creator workflows](../skills/easykol/references/creator-workflows.md).
+
 ## 8-platform 0-credit Social Data API
 
 Query live public basic profiles, bio contacts/links, and bounded recent works

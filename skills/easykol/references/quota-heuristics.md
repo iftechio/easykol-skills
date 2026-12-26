@@ -56,6 +56,9 @@ a refund is final only when settlement.pending=false.
 | `quota` | free | Shows remaining credits |
 | `budget-start` / `budget-status` / `budget-topup` / `budget-close` | free | Manages the user-approved server-enforced AI credit budget for the current task |
 | `social-data-limits` / `social-data` | free (0 AI credits) | 8-platform public basic social data (YouTube, Instagram, TikTok, X, Threads, Reddit, Facebook, LinkedIn); subject to QPS/QPM/daily caps, no budget lock required |
+| `x-search-pricing` / `x-search-result` / `x-search-history` / `x-search-project-status` / `x-search-favorite` | free (0 AI credits) | Check X/Reddit pricing, read saved results/history, or save X search creators into an owned project |
+| `x-search` | Live quote from `x-search-pricing` | X (Twitter) or Reddit creator search with idempotent `requestId` (free trial slots apply when eligible) |
+| `email-inbox-*` / `email-draft-*` / `email-attachment-*` / `email-batch-*` / `email-plans-*` / `email-stages-*` / `email-conversation-stage-set` | free (0 AI credits) | Mailbox inbox reads/sync, draft CRUD, attachments, bulk send/cancel (subject to mailbox daily sending limits), and conversation stages |
 | `schema` / `exit-codes` | free | API helper self-description |
 | `parse-v2` | free | Mode-specific preparation and task-point quote |
 | `more-words` | free | More keyword suggestions |

@@ -5,7 +5,7 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto8 = require("crypto");
+var import_node_crypto9 = require("crypto");
 
 // src/budget.ts
 var import_node_crypto2 = require("crypto");
@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.8.0";
+var CLI_VERSION = "0.9.0";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -208,7 +208,11 @@ function isBillableApiCall(opts) {
     const body2 = opts.body;
     return body2?.maxCostPoints !== 0;
   }
-  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/competitor-research/runs" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
+  if (path2 === "/exclude-list/tasks") {
+    const body2 = opts.body;
+    return Array.isArray(body2?.crawlerLineNumbers) && body2.crawlerLineNumbers.length > 0;
+  }
+  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/competitor-research/runs" || path2 === "/x-search/search" || path2 === "/x-search/reddit/page" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/lite-audience/batches" || path2 === "/video-comments/tasks" || path2 === "/video-comments/tiktok-country/unlock" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
 }
 function estimateBillablePoints(opts) {
   const method = (opts.method || "GET").toUpperCase();
@@ -232,6 +236,24 @@ function estimateBillablePoints(opts) {
   if (method !== "POST") return 0;
   if (path2 === "/email/check") return body2.maxCostPoints === 0 ? 0 : 0.01;
   if (path2 === "/email/draft") return 0.05;
+  if (path2 === "/x-search/search") {
+    return body2.platform === "reddit" ? 2 : 1;
+  }
+  if (path2 === "/x-search/reddit/page") return 1;
+  if (path2 === "/x-search/reddit/export") return 0;
+  if (path2 === "/lite-audience/batches") {
+    const count = Array.isArray(body2.links) ? Math.min(100, Math.max(1, body2.links.length)) : 1;
+    return Math.round(count * 100) / 1e3;
+  }
+  if (path2 === "/video-comments/tasks") return 1;
+  if (path2 === "/video-comments/tiktok-country/unlock") {
+    const batches = Math.max(1, Math.min(5, Math.floor(Number(body2.batches ?? 1)) || 1));
+    return batches;
+  }
+  if (path2 === "/exclude-list/tasks") {
+    const count = Array.isArray(body2.crawlerLineNumbers) ? Math.min(1e3, body2.crawlerLineNumbers.length) : 0;
+    return Math.round(count * 100) / 1e3;
+  }
   if (path2 === "/creators/recent-posts") return 0.1;
   if (path2 === "/creators/by-email") {
     const limit = Math.max(1, Math.min(20, Math.floor(Number(body2.limit ?? 20)) || 20));
@@ -392,7 +414,7 @@ async function apiFetch(opts) {
     headers: {
       ...authorization,
       ...budgetHeaders,
-      "content-type": "application/json"
+      ...opts.body !== void 0 ? { "content-type": "application/json" } : {}
     },
     body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0,
     // Fetch can forward custom authentication headers across origins.
@@ -869,9 +891,494 @@ var BUDGET_COMMANDS = [
   }
 ];
 
+// src/campaign-ops.ts
+var import_node_fs2 = require("fs");
+var VALID_MARKETS = /* @__PURE__ */ new Set(["tier1_western", "latam", "sea", "global"]);
+async function readLinksOption(opts) {
+  if (opts.links !== void 0 && opts.linksStdin) {
+    fail(EXIT.PARAMS, "Pass either --links or --links-stdin, not both");
+  }
+  const raw = opts.linksStdin ? await readStdin() : required(opts.links, "--links or --links-stdin");
+  const items = raw.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean);
+  if (!items.length) {
+    fail(EXIT.PARAMS, "Provide at least one creator profile URL or handle");
+  }
+  return items;
+}
+function parseTargetMarket(raw) {
+  if (!raw) return "tier1_western";
+  const clean = raw.trim().toLowerCase();
+  if (!VALID_MARKETS.has(clean)) {
+    fail(EXIT.PARAMS, "--target-market must be one of tier1_western|latam|sea|global");
+  }
+  return clean;
+}
+function parseCommentPlatform(raw) {
+  const up = String(raw ?? "").trim().toUpperCase();
+  if (up === "TIKTOK" || up === "YOUTUBE" || up === "INSTAGRAM") return up;
+  fail(EXIT.PARAMS, "--platform must be TIKTOK, YOUTUBE, or INSTAGRAM");
+}
+var CAMPAIGN_OPS_COMMANDS = [
+  // ── Batch Lite Audience Triage (0.1 AI credit/creator) ───────────────
+  {
+    name: "lite-audience-preview",
+    summary: "Preview and quote a batch Lite Audience triage list across YouTube, TikTok, and Instagram (up to 100 profiles)",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--links <list>", description: "comma- or newline-separated profile URLs or tt:@handle / ig:@handle / yt:@handle" },
+      { flags: "--links-stdin", description: "read profile URLs/handles from stdin (one per line)" },
+      { flags: "--target-market <market>", description: "tier1_western (default) | latam | sea | global" }
+    ],
+    async run(opts) {
+      const links = await readLinksOption(opts);
+      const targetMarket = parseTargetMarket(opts.targetMarket);
+      emit(await apiRequest({
+        method: "POST",
+        path: "/lite-audience/preview",
+        body: { links, targetMarket },
+        timeoutMs: 3e4
+      }));
+    }
+  },
+  {
+    name: "lite-audience-submit",
+    summary: "Submit a fast batch Lite Audience triage run across up to 100 mixed YT/TT/IG creators",
+    billing: "0.1 AI credits per uncached creator (1.0 credit per 10 creators); cached hits free",
+    options: [
+      { flags: "--links <list>", description: "comma- or newline-separated profile URLs or handles (up to 100)" },
+      { flags: "--links-stdin", description: "read profile URLs/handles from stdin" },
+      { flags: "--target-market <market>", description: "tier1_western (default) | latam | sea | global" }
+    ],
+    async run(opts) {
+      const links = await readLinksOption(opts);
+      if (links.length > 100) {
+        fail(EXIT.PARAMS, "Lite Audience accepts at most 100 creators per batch");
+      }
+      const targetMarket = parseTargetMarket(opts.targetMarket);
+      emit(await apiRequest({
+        method: "POST",
+        path: "/lite-audience/batches",
+        body: { links, targetMarket },
+        timeoutMs: 45e3
+      }));
+    }
+  },
+  {
+    name: "lite-audience-list",
+    summary: "List recent Lite Audience triage batches for the authenticated account",
+    billing: "free (0 AI credits)",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/lite-audience/batches" }));
+    }
+  },
+  {
+    name: "lite-audience-get",
+    summary: "Poll status and CLEAN_PASS / NEEDS_REVIEW / HIGH_RISK results for a Lite Audience batch",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--batch-id <id>", description: "batchId returned by lite-audience-submit (required)" }
+    ],
+    async run(opts) {
+      const batchId2 = encodeURIComponent(required(opts.batchId, "--batch-id"));
+      emit(await apiRequest({ path: `/lite-audience/batches/${batchId2}` }));
+    }
+  },
+  {
+    name: "lite-audience-export",
+    summary: "Download a completed Lite Audience batch report as an XLSX spreadsheet",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--batch-id <id>", description: "batchId returned by lite-audience-submit (required)" },
+      { flags: "--output <path>", description: "destination .xlsx file path (required)" },
+      { flags: "--lang <lang>", description: "en or zh (default en)" }
+    ],
+    async run(opts) {
+      const batchId2 = encodeURIComponent(required(opts.batchId, "--batch-id"));
+      const outPath = required(opts.output, "--output");
+      const lang = opts.lang === "zh" ? "zh" : "en";
+      const cfg = loadConfig();
+      const base = currentApiBase(cfg);
+      const url2 = `${base}/external/v1/lite-audience/batches/${batchId2}/export?lang=${lang}`;
+      const res = await fetch(url2, {
+        headers: {
+          "ek-api-key": required(cfg.apiKey, "API key (run auth first)"),
+          ...cfg.email ? { "ek-api-email": cfg.email } : {},
+          "x-easykol-client": "skill"
+        }
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        fail(EXIT.GENERIC, `Export failed with HTTP ${res.status}: ${text.slice(0, 200)}`);
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      (0, import_node_fs2.writeFileSync)(outPath, buf);
+      emit({ saved: true, output: outPath, bytes: buf.length });
+    }
+  },
+  // ── Video Comment Mining & TikTok Commenter Country ──────────────────
+  {
+    name: "video-comments-precheck",
+    summary: "Check shared comment snapshot status and estimated AI credit cost before scraping video comments",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--platform <name>", description: "TIKTOK | YOUTUBE | INSTAGRAM (required)" },
+      { flags: "--url <url>", description: "video or post URL (required)" },
+      { flags: "--analysis-count <n>", description: "comments to analyze with AI, 1\u20132000 (default 500)" }
+    ],
+    async run(opts) {
+      const platform = parseCommentPlatform(opts.platform);
+      const url2 = required(opts.url, "--url");
+      const analysisCommentCount = opts.analysisCount === void 0 ? void 0 : Number(opts.analysisCount);
+      emit(await apiRequest({
+        method: "POST",
+        path: "/video-comments/pre-check",
+        body: {
+          platform,
+          url: url2,
+          ...analysisCommentCount !== void 0 ? { analysisCommentCount } : {},
+          resolveCommentTotal: true
+        },
+        timeoutMs: 3e4
+      }));
+    }
+  },
+  {
+    name: "video-comments-submit",
+    summary: "Submit an idempotent video comment scraping & AI pain-point/sentiment insight task",
+    billing: "0.5 AI credit comment fetch (free on fresh snapshot reuse) + 0.5 AI credit structured insight",
+    options: [
+      { flags: "--platform <name>", description: "TIKTOK | YOUTUBE | INSTAGRAM (required)" },
+      { flags: "--url <url>", description: "video or post URL (required)" },
+      { flags: "--idempotency-key <key>", description: "optional idempotency key for safe retries" },
+      { flags: "--analysis-count <n>", description: "comments to analyze, 1\u20132000 (default 500)" }
+    ],
+    async run(opts) {
+      const platform = parseCommentPlatform(opts.platform);
+      const url2 = required(opts.url, "--url");
+      const analysisCommentCount = opts.analysisCount === void 0 ? void 0 : Number(opts.analysisCount);
+      if (analysisCommentCount !== void 0 && (!Number.isInteger(analysisCommentCount) || analysisCommentCount < 1 || analysisCommentCount > 2e3)) {
+        fail(EXIT.PARAMS, "--analysis-count must be an integer between 1 and 2000");
+      }
+      emit(await apiRequest({
+        method: "POST",
+        path: "/video-comments/tasks",
+        body: {
+          platform,
+          url: url2,
+          ...opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : {},
+          ...analysisCommentCount !== void 0 ? { analysisCommentCount } : {}
+        },
+        timeoutMs: 45e3
+      }));
+    }
+  },
+  {
+    name: "video-comments-get",
+    summary: "Read status and structured sentiment, pain-points, and buyer needs of a video comment task",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--task-id <id>", description: "task ID returned by video-comments-submit (required)" }
+    ],
+    async run(opts) {
+      const taskId2 = encodeURIComponent(required(opts.taskId, "--task-id"));
+      emit(await apiRequest({ path: `/video-comments/tasks/${taskId2}` }));
+    }
+  },
+  {
+    name: "video-comments-latest",
+    summary: "Read the latest completed comment insight task for a video/post URL",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--platform <name>", description: "TIKTOK | YOUTUBE | INSTAGRAM (required)" },
+      { flags: "--url <url>", description: "video or post URL (required)" }
+    ],
+    async run(opts) {
+      const platform = parseCommentPlatform(opts.platform);
+      const url2 = required(opts.url, "--url");
+      emit(await apiRequest({ path: "/video-comments/latest", query: { platform, url: url2 } }));
+    }
+  },
+  {
+    name: "tiktok-comment-country",
+    summary: "Read TikTok video commenter country distribution status and unlocked regional shares",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--video-id <id>", description: "numeric TikTok video ID (required)" },
+      { flags: "--request-id <hex>", description: "optional 64-char analysisRequestId" }
+    ],
+    async run(opts) {
+      const videoId = required(opts.videoId, "--video-id").trim();
+      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, "--video-id must be a numeric TikTok video ID");
+      emit(await apiRequest({
+        path: "/video-comments/tiktok-country",
+        query: { videoId, analysisRequestId: opts.requestId }
+      }));
+    }
+  },
+  {
+    name: "tiktok-comment-country-unlock",
+    summary: "Unlock TikTok video commenter country distribution in batches of 100 commenters",
+    billing: "1.0 AI credit per batch of 100 commenters",
+    options: [
+      { flags: "--video-id <id>", description: "numeric TikTok video ID (required)" },
+      { flags: "--url <url>", description: "optional full TikTok video URL" },
+      { flags: "--batches <n>", description: "number of 100-commenter batches to unlock, 1\u20135 (default 1)" },
+      { flags: "--expected-unlocked-count <n>", description: "optional displayed unlockedCount guard" }
+    ],
+    async run(opts) {
+      const videoId = required(opts.videoId, "--video-id").trim();
+      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, "--video-id must be a numeric TikTok video ID");
+      const batches = opts.batches === void 0 ? 1 : Number(opts.batches);
+      if (!Number.isInteger(batches) || batches < 1 || batches > 5) {
+        fail(EXIT.PARAMS, "--batches must be an integer between 1 and 5");
+      }
+      const expectedUnlockedCount = opts.expectedUnlockedCount === void 0 ? void 0 : Number(opts.expectedUnlockedCount);
+      emit(await apiRequest({
+        method: "POST",
+        path: "/video-comments/tiktok-country/unlock",
+        body: {
+          videoId,
+          batches,
+          ...opts.url ? { videoUrl: String(opts.url) } : {},
+          ...expectedUnlockedCount !== void 0 ? { expectedUnlockedCount } : {}
+        },
+        timeoutMs: 45e3
+      }));
+    }
+  },
+  // ── Account / Team Creator Exclusion Blocklists ──────────────────────
+  {
+    name: "exclude-list-stats",
+    summary: "Show account/team creator exclusion blocklist counts by platform",
+    billing: "free (0 AI credits)",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/exclude-list/stats" }));
+    }
+  },
+  {
+    name: "exclude-list-preview",
+    summary: "Preview free local/inventory matches vs optional crawler shortlinks before adding to exclusion blocklist",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--links <list>", description: "comma- or newline-separated creator URLs/handles (up to 1,000)" },
+      { flags: "--links-stdin", description: "read creator URLs/handles from stdin" }
+    ],
+    async run(opts) {
+      const links = await readLinksOption(opts);
+      if (links.length > 1e3) fail(EXIT.PARAMS, "Provide at most 1,000 links per request");
+      emit(await apiRequest({
+        method: "POST",
+        path: "/exclude-list/preview",
+        body: { links },
+        timeoutMs: 3e4
+      }));
+    }
+  },
+  {
+    name: "exclude-list-add",
+    summary: "Add up to 1,000 creator profile URLs or handles to the account/team exclusion blocklist",
+    billing: "free (0 AI credits) for local/inventory URLs; 0.1 AI credit per explicitly approved --crawler-lines item",
+    options: [
+      { flags: "--links <list>", description: "comma- or newline-separated creator URLs/handles (up to 1,000)" },
+      { flags: "--links-stdin", description: "read creator URLs/handles from stdin" },
+      { flags: "--quote-token <uuid>", description: "optional quoteToken from exclude-list-preview when approving crawler lines" },
+      { flags: "--crawler-lines <list>", description: "comma-separated 1-based line numbers approved for 0.1-credit crawler resolution" }
+    ],
+    async run(opts) {
+      const links = await readLinksOption(opts);
+      if (links.length > 1e3) fail(EXIT.PARAMS, "Provide at most 1,000 links per request");
+      const crawlerLineNumbers = opts.crawlerLines ? String(opts.crawlerLines).split(",").map((n) => Number(n.trim())).filter((n) => Number.isInteger(n) && n >= 1) : void 0;
+      emit(await apiRequest({
+        method: "POST",
+        path: "/exclude-list/tasks",
+        body: {
+          links,
+          ...opts.quoteToken ? { quoteToken: String(opts.quoteToken) } : {},
+          ...crawlerLineNumbers?.length ? { crawlerLineNumbers } : {}
+        },
+        timeoutMs: 45e3
+      }));
+    }
+  },
+  {
+    name: "exclude-list-task",
+    summary: "Check processing status of an exclusion blocklist upload task",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--task-id <id>", description: "task ID returned by exclude-list-add (required)" }
+    ],
+    async run(opts) {
+      const taskId2 = encodeURIComponent(required(opts.taskId, "--task-id"));
+      emit(await apiRequest({ path: `/exclude-list/tasks/${taskId2}` }));
+    }
+  },
+  {
+    name: "exclude-list-clear",
+    summary: "Clear the user creator exclusion blocklist (requires --confirm-clear)",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--confirm-clear", description: "explicit confirmation flag required to clear blocklist" }
+    ],
+    async run(opts) {
+      if (!opts.confirmClear) fail(EXIT.PARAMS, "Pass --confirm-clear after explicit user confirmation");
+      const base = currentApiBase();
+      const r = await apiCall({ method: "DELETE", path: "/exclude-list/clear", query: { confirmClear: "true" } });
+      if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
+      if (!r.ok) failHttp(base, r);
+      emit(r.json?.data ?? r.json);
+    }
+  },
+  // ── Campaign Conversion Tracking Short Links ─────────────────────────
+  {
+    name: "short-links-list",
+    summary: "List campaign tracking short links for the user or enterprise workspace",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--page <n>", description: "page number (default 1)" },
+      { flags: "--page-size <n>", description: "1\u201350 items per page (default 20)" },
+      { flags: "--keyword <text>", description: "search by short link name" }
+    ],
+    async run(opts) {
+      emit(await apiRequest({
+        path: "/short-links",
+        query: {
+          page: opts.page,
+          pageSize: opts.pageSize ?? "20",
+          keyword: opts.keyword
+        }
+      }));
+    }
+  },
+  {
+    name: "short-link-create",
+    summary: "Create a campaign tracking short link with optional UTM parameters and creator binding",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--name <text>", description: "short link label/name (required)" },
+      { flags: "--target-url <url>", description: "destination URL (required)" },
+      { flags: "--custom-code <code>", description: "optional custom short code (auto-generated if omitted)" },
+      { flags: "--kol-id <id>", description: "optional EasyKOL creator kolId to associate" },
+      { flags: "--utm-source <text>", description: "optional utm_source" },
+      { flags: "--utm-medium <text>", description: "optional utm_medium" },
+      { flags: "--utm-campaign <text>", description: "optional utm_campaign" },
+      { flags: "--utm-content <text>", description: "optional utm_content" }
+    ],
+    async run(opts) {
+      const name = required(opts.name?.trim(), "--name");
+      const targetUrl = required(opts.targetUrl?.trim(), "--target-url");
+      const utm = {};
+      if (opts.utmSource) utm.source = String(opts.utmSource);
+      if (opts.utmMedium) utm.medium = String(opts.utmMedium);
+      if (opts.utmCampaign) utm.campaign = String(opts.utmCampaign);
+      if (opts.utmContent) utm.content = String(opts.utmContent);
+      emit(await apiRequest({
+        method: "POST",
+        path: "/short-links",
+        body: {
+          name,
+          targetUrl,
+          ...opts.customCode ? { customCode: String(opts.customCode) } : {},
+          ...opts.kolId ? { kolId: String(opts.kolId) } : {},
+          ...Object.keys(utm).length ? { utm } : {}
+        }
+      }));
+    }
+  },
+  {
+    name: "short-link-stats",
+    summary: "Read UV/PV totals, 7-day UV, today UV, and 30-day click trend for a short link",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--id <id>", description: "short link ID (required)" }
+    ],
+    async run(opts) {
+      const id2 = encodeURIComponent(required(opts.id, "--id"));
+      emit(await apiRequest({ path: `/short-links/${id2}/stats` }));
+    }
+  },
+  {
+    name: "short-link-delete",
+    summary: "Soft-delete an owned short link (requires --confirm-delete)",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--id <id>", description: "short link ID (required)" },
+      { flags: "--confirm-delete", description: "explicit confirmation flag required to delete short link" }
+    ],
+    async run(opts) {
+      if (!opts.confirmDelete) fail(EXIT.PARAMS, "Pass --confirm-delete after explicit user confirmation");
+      const id2 = encodeURIComponent(required(opts.id, "--id"));
+      const base = currentApiBase();
+      const r = await apiCall({ method: "DELETE", path: `/short-links/${id2}`, query: { confirmDelete: "true" } });
+      if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
+      if (!r.ok) failHttp(base, r);
+      emit(r.json?.data ?? r.json);
+    }
+  },
+  // ── Brand Monitoring Reads & TikTok Shop Hot Lists ───────────────────
+  {
+    name: "brand-monitors-list",
+    summary: "List owned brand & social listening monitoring projects",
+    billing: "free (0 AI credits)",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/brand-monitoring/projects" }));
+    }
+  },
+  {
+    name: "brand-monitor-report",
+    summary: "Read brand monitoring mentions, daily metrics, topics, and events (up to 31 days)",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--project-id <uuid>", description: "brand monitoring project UUID (required)" },
+      { flags: "--from <date>", description: "start date YYYY-MM-DD (required)" },
+      { flags: "--to <date>", description: "end date YYYY-MM-DD (required)" }
+    ],
+    async run(opts) {
+      const projectId2 = encodeURIComponent(required(opts.projectId, "--project-id"));
+      const from = required(opts.from, "--from");
+      const to = required(opts.to, "--to");
+      emit(await apiRequest({
+        path: `/brand-monitoring/projects/${projectId2}/report`,
+        query: { from, to },
+        timeoutMs: 3e4
+      }));
+    }
+  },
+  {
+    name: "tiktok-shop-hot-videos",
+    summary: "List trending TikTok Shop commerce videos and conversion metrics",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--limit <n>", description: "1\u201350 items (default 20)" }
+    ],
+    async run(opts) {
+      emit(await apiRequest({
+        path: "/tiktok-shop/hot-videos",
+        query: opts.limit !== void 0 ? { limit: String(opts.limit) } : void 0
+      }));
+    }
+  },
+  {
+    name: "tiktok-shop-hot-products",
+    summary: "List trending TikTok Shop products with 28-day GMV, units sold, and creator counts",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--limit <n>", description: "1\u201350 items (default 20)" }
+    ],
+    async run(opts) {
+      emit(await apiRequest({
+        path: "/tiktok-shop/hot-products",
+        query: opts.limit !== void 0 ? { limit: String(opts.limit) } : void 0
+      }));
+    }
+  }
+];
+
 // src/competitor-research.ts
 var import_node_crypto3 = require("crypto");
-var import_node_fs2 = require("fs");
+var import_node_fs3 = require("fs");
 var PLATFORMS = ["TIKTOK", "INSTAGRAM", "YOUTUBE"];
 var DEPTHS = ["quick", "standard", "deep"];
 var CATEGORIES = ["disclosed", "signal", "mention"];
@@ -970,7 +1477,7 @@ function defaultDateRange() {
 }
 function readJsonFile(path2, flag) {
   try {
-    return JSON.parse((0, import_node_fs2.readFileSync)(path2, "utf8"));
+    return JSON.parse((0, import_node_fs3.readFileSync)(path2, "utf8"));
   } catch (err) {
     fail(EXIT.PARAMS, `Unable to read JSON from ${flag} (${path2}): ${err?.message || String(err)}`);
   }
@@ -1092,7 +1599,7 @@ var COMPETITOR_RESEARCH_COMMANDS = [
       let brief = opts.brief?.trim() || void 0;
       if (opts.briefFile) {
         try {
-          brief = (0, import_node_fs2.readFileSync)(opts.briefFile, "utf8").trim();
+          brief = (0, import_node_fs3.readFileSync)(opts.briefFile, "utf8").trim();
         } catch (err) {
           fail(EXIT.PARAMS, `Unable to read --brief-file (${opts.briefFile}): ${err?.message || String(err)}`);
         }
@@ -1450,7 +1957,7 @@ var COMPETITOR_RESEARCH_COMMANDS = [
 
 // src/search.ts
 var import_node_crypto4 = require("crypto");
-var import_node_fs3 = require("fs");
+var import_node_fs4 = require("fs");
 var import_node_path2 = require("path");
 var import_node_util = require("util");
 
@@ -1798,20 +2305,20 @@ function scope() {
 var searchRequestIdentity = (key2) => (0, import_node_crypto4.createHash)("sha256").update(`${scope()}:${key2}`).digest("hex");
 var file = (id2) => (0, import_node_path2.join)(journalDir, `${id2}.json`);
 function save(entry) {
-  (0, import_node_fs3.mkdirSync)(journalDir, { recursive: true, mode: 448 });
+  (0, import_node_fs4.mkdirSync)(journalDir, { recursive: true, mode: 448 });
   const target = file(entry.identity);
   const temp = target + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
   try {
-    (0, import_node_fs3.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
-    (0, import_node_fs3.renameSync)(temp, target);
+    (0, import_node_fs4.writeFileSync)(temp, JSON.stringify(entry), { mode: 384, flag: "wx" });
+    (0, import_node_fs4.renameSync)(temp, target);
   } finally {
-    (0, import_node_fs3.rmSync)(temp, { force: true });
+    (0, import_node_fs4.rmSync)(temp, { force: true });
   }
 }
 function load(key2) {
   const target = file(searchRequestIdentity(key2));
-  if (!(0, import_node_fs3.existsSync)(target)) return void 0;
-  const entry = JSON.parse((0, import_node_fs3.readFileSync)(target, "utf8"));
+  if (!(0, import_node_fs4.existsSync)(target)) return void 0;
+  const entry = JSON.parse((0, import_node_fs4.readFileSync)(target, "utf8"));
   if (entry.pendingSubmission === void 0 && !entry.taskId && entry.body?.idempotencyKey === key2)
     entry.pendingSubmission = true;
   if (entry.pendingSubmission && entry.submissionPid && entry.submissionPid !== process.pid) {
@@ -1893,6 +2400,9 @@ function searchInput(opts) {
   const lastPublishedDays = number(opts.lastPublishedDays, "--last-published-days");
   if (lastPublishedDays !== void 0 && (!Number.isInteger(lastPublishedDays) || lastPublishedDays < 1 || lastPublishedDays > 3650))
     fail(EXIT.PARAMS, "--last-published-days must be an integer from 1 to 3650");
+  if (opts.faceOnCamera && opts.faceless)
+    fail(EXIT.PARAMS, "Pass either --face-on-camera or --faceless, not both");
+  const faceOnCamera = opts.faceOnCamera ? true : opts.faceless ? false : void 0;
   return JSON.parse(
     JSON.stringify({
       searchMode,
@@ -1903,6 +2413,7 @@ function searchInput(opts) {
       locale: opts.locale,
       batchCount,
       regions: list(opts.regions),
+      excludedRegions: list(opts.excludedRegions),
       languages: list(opts.languages),
       minSubscribers: number(opts.minSubscribers, "--min-subscribers"),
       maxSubscribers: number(opts.maxSubscribers, "--max-subscribers"),
@@ -1926,7 +2437,13 @@ function searchInput(opts) {
       isAmzPartner: opts.isAmzPartner,
       gender: opts.gender,
       ...taxonomyFilters(opts),
-      faceOnCamera: opts.faceOnCamera ? true : void 0,
+      faceOnCamera,
+      voiceOver: opts.voiceOver ? true : void 0,
+      isCouple: opts.isCouple ? true : void 0,
+      hasKids: opts.hasKids ? true : void 0,
+      hasPets: opts.hasPets ? true : void 0,
+      isVertical: opts.isVertical ? true : void 0,
+      isLifestyleMix: opts.isLifestyleMix ? true : void 0,
       lastPublishedDays,
       useVisualScreening: opts.visual ? true : void 0,
       productRequirements: opts.product ? {
@@ -1963,6 +2480,10 @@ var inputOptions = [
   {
     flags: "--regions <list>",
     description: "creator country codes, comma separated"
+  },
+  {
+    flags: "--excluded-regions <list>",
+    description: "exclude creator ISO Alpha-2 country codes, comma separated"
   },
   {
     flags: "--languages <list>",
@@ -2010,6 +2531,13 @@ var inputOptions = [
   { flags: "--tones <list>", description: `include any, comma separated (empty string clears suggestions): ${tones.join(" | ")}` },
   { flags: "--tone-exclude <list>", description: `exclude tones, comma separated: ${tones.join(" | ")}` },
   { flags: "--face-on-camera", description: "require a creator who appears on camera (2x)" },
+  { flags: "--faceless", description: "require a faceless/non-face creator (faceOnCamera=false, 2x)" },
+  { flags: "--voice-over", description: "require voice-over / spoken narration" },
+  { flags: "--is-couple", description: "filter for couple / partner creator accounts" },
+  { flags: "--has-kids", description: "filter for parenting / family creators with kids" },
+  { flags: "--has-pets", description: "filter for creators featuring pets" },
+  { flags: "--is-vertical", description: "filter for focused single-niche vertical creators" },
+  { flags: "--is-lifestyle-mix", description: "filter for multi-topic lifestyle creators" },
   { flags: "--format-tags <list>", description: `comma-separated formats or exact website labels (empty string clears suggestions): ${formatCodes.join(" | ")}` },
   { flags: "--scene-tags <list>", description: `comma-separated scenes or exact website labels (empty string clears suggestions): ${sceneCodes.join(" | ")}` },
   {
@@ -2460,10 +2988,10 @@ var SEARCH_COMMANDS = [
     async run(opts) {
       const taskId2 = required(opts.taskId, "--task-id");
       const task = await readSearchTask(taskId2, opts);
-      if ((0, import_node_fs3.existsSync)(journalDir))
-        for (const name of (0, import_node_fs3.readdirSync)(journalDir)) {
+      if ((0, import_node_fs4.existsSync)(journalDir))
+        for (const name of (0, import_node_fs4.readdirSync)(journalDir)) {
           if (!name.endsWith(".json")) continue;
-          const entry = JSON.parse((0, import_node_fs3.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
+          const entry = JSON.parse((0, import_node_fs4.readFileSync)((0, import_node_path2.join)(journalDir, name), "utf8"));
           if (entry.taskId === taskId2 && entry.identity === searchRequestIdentity(entry.key))
             reconcile(entry, task);
         }
@@ -2485,19 +3013,19 @@ var SEARCH_COMMANDS = [
       const output = (0, import_node_path2.resolve)(required(opts.output, "--output"));
       if (!output.toLowerCase().endsWith(".xlsx"))
         fail(EXIT.PARAMS, "--output must be an .xlsx file");
-      if ((0, import_node_fs3.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
+      if ((0, import_node_fs4.existsSync)(output)) fail(EXIT.PARAMS, "The output file already exists");
       const bytes = await apiXlsx({
         version: 2,
         path: `${path}/${encodeURIComponent(taskId2)}/export`,
         query: { ...resultFilters(opts), includeEmails: opts.includeEmails }
       });
-      const tempDir = (0, import_node_fs3.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
+      const tempDir = (0, import_node_fs4.mkdtempSync)((0, import_node_path2.join)((0, import_node_path2.dirname)(output), ".easykol-export-"));
       try {
         const temp = (0, import_node_path2.join)(tempDir, "export.xlsx");
-        (0, import_node_fs3.writeFileSync)(temp, bytes, { mode: 384 });
-        (0, import_node_fs3.linkSync)(temp, output);
+        (0, import_node_fs4.writeFileSync)(temp, bytes, { mode: 384 });
+        (0, import_node_fs4.linkSync)(temp, output);
       } finally {
-        (0, import_node_fs3.rmSync)(tempDir, { recursive: true, force: true });
+        (0, import_node_fs4.rmSync)(tempDir, { recursive: true, force: true });
       }
       emit({ taskId: taskId2, output, bytes: bytes.length });
     }
@@ -2580,7 +3108,7 @@ var SEARCH_COMMANDS = [
 ];
 
 // src/discovery.ts
-var import_node_fs4 = require("fs");
+var import_node_fs5 = require("fs");
 var import_node_crypto5 = require("crypto");
 var import_node_path3 = require("path");
 var import_node_util2 = require("util");
@@ -2703,18 +3231,18 @@ function requestBody(kind, opts) {
 var journal = (0, import_node_path3.join)(CONFIG_DIR, "discovery-tasks");
 var receiptPath = (identity, type) => (0, import_node_path3.join)(journal, `${identity}.${type}.json`);
 function keepReceipt(path2, value) {
-  (0, import_node_fs4.mkdirSync)(journal, { recursive: true, mode: 448 });
+  (0, import_node_fs5.mkdirSync)(journal, { recursive: true, mode: 448 });
   const tmp = (0, import_node_path3.join)(journal, (0, import_node_crypto5.randomUUID)());
-  (0, import_node_fs4.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
+  (0, import_node_fs5.writeFileSync)(tmp, JSON.stringify(value), { mode: 384, flag: "wx" });
   try {
     try {
-      (0, import_node_fs4.linkSync)(tmp, path2);
+      (0, import_node_fs5.linkSync)(tmp, path2);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
-    return JSON.parse((0, import_node_fs4.readFileSync)(path2, "utf8"));
+    return JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8"));
   } finally {
-    (0, import_node_fs4.rmSync)(tmp, { force: true });
+    (0, import_node_fs5.rmSync)(tmp, { force: true });
   }
 }
 function taskPath(kind, id2) {
@@ -2729,7 +3257,7 @@ async function status(kind, id2) {
   const task = await apiRequest({ path: taskPath(kind, id2), timeoutMs: 3e4 });
   if (kind === "full-discovery" && task?.taskId === id2) {
     const ref = receiptPath(searchRequestIdentity(`${kind}:task:${id2}`), "reservation");
-    if ((0, import_node_fs4.existsSync)(ref)) settleFullTask(task, JSON.parse((0, import_node_fs4.readFileSync)(ref, "utf8")));
+    if ((0, import_node_fs5.existsSync)(ref)) settleFullTask(task, JSON.parse((0, import_node_fs5.readFileSync)(ref, "utf8")));
   }
   return task;
 }
@@ -2759,10 +3287,10 @@ async function submit2(kind, opts) {
   const id2 = searchRequestIdentity(`${kind}:submission:${key2}`);
   const receipt = receiptPath(id2, "intent");
   const conflict = "This idempotency key belongs to a different discovery request";
-  if ((0, import_node_fs4.existsSync)(receipt) && !(0, import_node_util2.isDeepStrictEqual)(JSON.parse((0, import_node_fs4.readFileSync)(receipt, "utf8")), input))
+  if ((0, import_node_fs5.existsSync)(receipt) && !(0, import_node_util2.isDeepStrictEqual)(JSON.parse((0, import_node_fs5.readFileSync)(receipt, "utf8")), input))
     fail(EXIT.PARAMS, conflict);
   const created = receiptPath(id2, "created");
-  if ((0, import_node_fs4.existsSync)(created)) return emit(await status(kind, JSON.parse((0, import_node_fs4.readFileSync)(created, "utf8"))));
+  if ((0, import_node_fs5.existsSync)(created)) return emit(await status(kind, JSON.parse((0, import_node_fs5.readFileSync)(created, "utf8"))));
   const price = await quote(kind, input);
   let quota = 0;
   if (kind === "source-discovery") {
@@ -2905,7 +3433,7 @@ var DISCOVERY_COMMANDS = [
 ];
 
 // src/hashtag-discovery.ts
-var import_node_fs5 = require("fs");
+var import_node_fs6 = require("fs");
 var import_node_util3 = require("util");
 var rootOption = { flags: "--root-task-id <id>", description: "original TikTok or Instagram source-discovery hashtag task ID" };
 var batchOption = { flags: "--batch-id <id>", description: "stable batch ID (1\u2013100 characters); reuse the same ID to recover a round" };
@@ -3005,7 +3533,7 @@ async function submitRound(opts) {
   const id2 = searchRequestIdentity(`hashtag:batch:${batch}`);
   const path2 = receiptPath(id2, "intent");
   const request = { rootTaskId: root, ...input };
-  const prior = (0, import_node_fs5.existsSync)(path2) ? JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8")) : void 0;
+  const prior = (0, import_node_fs6.existsSync)(path2) ? JSON.parse((0, import_node_fs6.readFileSync)(path2, "utf8")) : void 0;
   if (prior && !(0, import_node_util3.isDeepStrictEqual)(prior.request, request)) fail(EXIT.PARAMS, "This batch ID belongs to another round");
   const existing = await readBatch(root, batch, true);
   if (existing) {
@@ -3030,12 +3558,12 @@ async function retryChild(opts) {
   const id2 = searchRequestIdentity(`hashtag:retry:${root}:${child}`);
   const state = await readBatch(root, batch);
   const acknowledged = receiptPath(id2, "created");
-  const knownId = (0, import_node_fs5.existsSync)(acknowledged) ? JSON.parse((0, import_node_fs5.readFileSync)(acknowledged, "utf8")) : void 0;
+  const knownId = (0, import_node_fs6.existsSync)(acknowledged) ? JSON.parse((0, import_node_fs6.readFileSync)(acknowledged, "utf8")) : void 0;
   const replacement = state.tasks.find((t) => t.manualRetryOfTaskId === child || t.taskId === knownId);
   if (replacement) return emit({ task: replacement, batch: state });
   const previous = state.tasks.find((t) => t.taskId === child);
   const path2 = receiptPath(id2, "intent");
-  const prior = (0, import_node_fs5.existsSync)(path2) ? JSON.parse((0, import_node_fs5.readFileSync)(path2, "utf8")) : void 0;
+  const prior = (0, import_node_fs6.existsSync)(path2) ? JSON.parse((0, import_node_fs6.readFileSync)(path2, "utf8")) : void 0;
   if (prior && prior.batch !== batch) fail(EXIT.PARAMS, "This child retry belongs to a different batch");
   if (!prior && (!previous || previous.status !== "FAILED" || previous.isTerminated))
     fail(EXIT.PARAMS, "The selected child is not a failed, retryable task in this batch");
@@ -3115,12 +3643,12 @@ var HASHTAG_COMMANDS = [
 
 // src/email.ts
 var import_node_crypto7 = require("crypto");
-var import_node_fs7 = require("fs");
+var import_node_fs8 = require("fs");
 var import_node_path5 = require("path");
 
 // src/email-trial.ts
 var import_node_crypto6 = require("crypto");
-var import_node_fs6 = require("fs");
+var import_node_fs7 = require("fs");
 var import_node_path4 = require("path");
 var purpose = "email_diagnostics";
 var deviceCodePattern = /^[0-9a-f]{64}$/;
@@ -3128,7 +3656,7 @@ var trialTokenPattern = /^ekdem_[A-Za-z0-9_-]{43}$/;
 var statePath = (0, import_node_path4.join)(CONFIG_DIR, "email-diagnostics-auth.json");
 function currentState() {
   try {
-    const state = JSON.parse((0, import_node_fs6.readFileSync)(statePath, "utf8"));
+    const state = JSON.parse((0, import_node_fs7.readFileSync)(statePath, "utf8"));
     if (state.apiBase === currentApiBase() && state.expiresAt > Date.now()) return state;
   } catch (error) {
     if (error.code !== "ENOENT")
@@ -3137,12 +3665,12 @@ function currentState() {
 }
 function saveState(state) {
   const stagingPath = `${statePath}.${(0, import_node_crypto6.randomUUID)()}.tmp`;
-  (0, import_node_fs6.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
+  (0, import_node_fs7.mkdirSync)(CONFIG_DIR, { recursive: true, mode: 448 });
   try {
-    (0, import_node_fs6.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
-    (0, import_node_fs6.renameSync)(stagingPath, statePath);
+    (0, import_node_fs7.writeFileSync)(stagingPath, JSON.stringify(state), { mode: 384, flag: "wx" });
+    (0, import_node_fs7.renameSync)(stagingPath, statePath);
   } finally {
-    (0, import_node_fs6.rmSync)(stagingPath, { force: true });
+    (0, import_node_fs7.rmSync)(stagingPath, { force: true });
   }
 }
 function describe(state) {
@@ -3213,7 +3741,7 @@ async function pollEmailTrialAuthorization() {
   }
   if (data.status === "authorization_pending" || data.status === "slow_down") return describe(state);
   if (data.status === "expired" || data.status === "denied") {
-    (0, import_node_fs6.rmSync)(statePath, { force: true });
+    (0, import_node_fs7.rmSync)(statePath, { force: true });
     return { status: data.status };
   }
   const expiresAt = Date.parse(data.expiresAt ?? "");
@@ -3273,7 +3801,7 @@ async function body(opts) {
   let parsed;
   try {
     parsed = JSON.parse(
-      path2 === "-" ? await readStdin() : (0, import_node_fs7.readFileSync)(path2, "utf8")
+      path2 === "-" ? await readStdin() : (0, import_node_fs8.readFileSync)(path2, "utf8")
     );
   } catch {
     fail(EXIT.PARAMS, "Body must be valid UTF-8 JSON");
@@ -3475,7 +4003,7 @@ var EMAIL_COMMANDS = [
       const projectId2 = required(o.projectId, "--project-id");
       const path2 = projectTemplatePath(projectId2);
       try {
-        const { templateId } = JSON.parse((0, import_node_fs7.readFileSync)(path2, "utf8"));
+        const { templateId } = JSON.parse((0, import_node_fs8.readFileSync)(path2, "utf8"));
         emit({ projectId: projectId2, templateId });
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
@@ -3498,12 +4026,12 @@ var EMAIL_COMMANDS = [
       if (template?.id !== templateId)
         fail(EXIT.PARAMS, "EasyKOL did not confirm access to this template");
       const temporaryPath = `${path2}.${(0, import_node_crypto7.randomUUID)()}.tmp`;
-      (0, import_node_fs7.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
+      (0, import_node_fs8.mkdirSync)((0, import_node_path5.dirname)(path2), { recursive: true, mode: 448 });
       try {
-        (0, import_node_fs7.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
-        (0, import_node_fs7.renameSync)(temporaryPath, path2);
+        (0, import_node_fs8.writeFileSync)(temporaryPath, JSON.stringify({ templateId }), { flag: "wx", mode: 384 });
+        (0, import_node_fs8.renameSync)(temporaryPath, path2);
       } finally {
-        (0, import_node_fs7.rmSync)(temporaryPath, { force: true });
+        (0, import_node_fs8.rmSync)(temporaryPath, { force: true });
       }
       emit({ projectId: projectId2, templateId });
     },
@@ -3695,7 +4223,482 @@ var EMAIL_COMMANDS = [
   )
 ];
 
+// src/email-mailbox.ts
+var import_node_fs9 = require("fs");
+var import_node_path6 = require("path");
+var SAFE_EXTENSION_MIME_MAP = {
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".doc": "application/msword",
+  ".xls": "application/vnd.ms-excel",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".zip": "application/zip"
+};
+function inferSafeAttachmentMime(filename) {
+  const ext = (0, import_node_path6.extname)(filename).toLowerCase();
+  return SAFE_EXTENSION_MIME_MAP[ext] ?? "application/octet-stream";
+}
+async function readJsonPayload(opts) {
+  if (opts.body !== void 0 && opts.bodyFile !== void 0) {
+    fail(EXIT.PARAMS, "Pass either --body or --body-file, not both");
+  }
+  const raw = opts.body !== void 0 ? String(opts.body) : opts.bodyFile !== void 0 ? opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs9.readFileSync)(String(opts.bodyFile), "utf8") : fail(EXIT.PARAMS, "Provide JSON payload via --body or --body-file");
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    fail(EXIT.PARAMS, `Invalid JSON payload: ${err?.message || String(err)}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    fail(EXIT.PARAMS, "JSON payload must be an object");
+  }
+  return { ...parsed };
+}
+var enc = (value, name) => encodeURIComponent(required(value, name).trim());
+function freeCmd(cmd) {
+  return { ...cmd, billing: "free (0 AI credits)" };
+}
+var EMAIL_MAILBOX_COMMANDS = [
+  // ── Inbox & Sync ─────────────────────────────────────────────────────
+  freeCmd({
+    name: "email-inbox-messages",
+    summary: "List synced inbox/sent messages for an owned connected mailbox",
+    options: [
+      { flags: "--email <address>", description: "owned connected mailbox address (required)" },
+      { flags: "--folder <name>", description: "optional folder filter, e.g. INBOX, SENT" },
+      { flags: "--from <text>", description: "filter by sender address/name" },
+      { flags: "--to <text>", description: "filter by recipient address" },
+      { flags: "--subject <text>", description: "filter by subject substring" },
+      { flags: "--limit <n>", description: "page size, 1\u2013100 (default 20)" },
+      { flags: "--offset <n>", description: "pagination offset" }
+    ],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          path: "/email/inbox/messages",
+          query: {
+            email: required(opts.email, "--email").trim(),
+            folder: opts.folder,
+            from: opts.from,
+            to: opts.to,
+            subject: opts.subject,
+            limit: opts.limit,
+            offset: opts.offset
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-inbox-message",
+    summary: "Read a single synced email message (text/HTML body, headers, attachment metadata)",
+    options: [{ flags: "--id <messageId>", description: "synced EmailMessage ID (required)" }],
+    async run(opts) {
+      emit(await apiRequest({ path: `/email/inbox/messages/${enc(opts.id, "--id")}` }));
+    }
+  }),
+  freeCmd({
+    name: "email-inbox-stats",
+    summary: "Get synced message statistics for an owned connected mailbox",
+    options: [{ flags: "--email <address>", description: "owned connected mailbox address (required)" }],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          path: "/email/inbox/stats",
+          query: { email: required(opts.email, "--email").trim() }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-inbox-sync",
+    summary: "Trigger background inbox/sent sync for one or all owned mailboxes",
+    options: [
+      { flags: "--email <address>", description: "owned connected mailbox address" },
+      { flags: "--sync-all", description: "sync all connected mailboxes owned by the account" },
+      { flags: "--incremental", description: "incremental sync (new messages only)" }
+    ],
+    async run(opts) {
+      if (!opts.email && !opts.syncAll) {
+        fail(EXIT.PARAMS, "Provide --email <address> or --sync-all");
+      }
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/inbox/sync",
+          body: {
+            ...opts.email ? { email: String(opts.email).trim() } : {},
+            ...opts.syncAll ? { syncAll: true } : {},
+            ...opts.incremental ? { incremental: true } : {}
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-inbox-threads",
+    summary: "List synced email conversation threads across owned mailboxes",
+    options: [
+      { flags: "--email <address>", description: "optional mailbox filter" },
+      { flags: "--counterparty <text>", description: "optional counterparty email filter" },
+      { flags: "--limit <n>", description: "page size, 1\u2013100 (default 20)" },
+      { flags: "--offset <n>", description: "pagination offset" }
+    ],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          path: "/email/inbox/threads",
+          query: {
+            email: opts.email,
+            counterparty: opts.counterparty,
+            limit: opts.limit,
+            offset: opts.offset
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-inbox-thread",
+    summary: "Read chronological messages and stage for a mailbox + counterparty conversation thread",
+    options: [
+      { flags: "--email <address>", description: "owned mailbox address (required)" },
+      { flags: "--counterparty <address>", description: "counterparty email address (required)" },
+      { flags: "--limit <n>", description: "max messages, 1\u2013100 (default 50)" }
+    ],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          path: "/email/inbox/threads/detail",
+          query: {
+            email: required(opts.email, "--email").trim(),
+            counterparty: required(opts.counterparty, "--counterparty").trim(),
+            limit: opts.limit
+          }
+        })
+      );
+    }
+  }),
+  // ── Saved Drafts CRUD ────────────────────────────────────────────────
+  freeCmd({
+    name: "email-draft-list",
+    summary: "List saved email drafts",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/email/drafts" }));
+    }
+  }),
+  freeCmd({
+    name: "email-draft-get",
+    summary: "Read a saved email draft by ID",
+    options: [{ flags: "--id <draftId>", description: "saved draft ID (required)" }],
+    async run(opts) {
+      emit(await apiRequest({ path: `/email/drafts/${enc(opts.id, "--id")}` }));
+    }
+  }),
+  freeCmd({
+    name: "email-draft-save",
+    summary: "Create or update a saved email draft (does not send mail)",
+    options: [
+      { flags: "--body <json>", description: "draft JSON object (subject, content, to, cc, bcc, id, expectedUpdatedAt, ...)" },
+      { flags: "--body-file <path>", description: "JSON file path or - for stdin" }
+    ],
+    async run(opts) {
+      const body2 = await readJsonPayload(opts);
+      emit(await apiRequest({ method: "POST", path: "/email/drafts", body: body2 }));
+    }
+  }),
+  freeCmd({
+    name: "email-draft-delete",
+    summary: "Permanently delete a saved email draft",
+    options: [
+      { flags: "--id <draftId>", description: "saved draft ID (required)" },
+      { flags: "--confirm-delete", description: "confirm permanent draft deletion (required)" }
+    ],
+    async run(opts) {
+      if (!opts.confirmDelete) fail(EXIT.PARAMS, "Confirm permanent deletion with --confirm-delete");
+      emit(
+        await apiRequest({
+          method: "DELETE",
+          path: `/email/drafts/${enc(opts.id, "--id")}`,
+          query: { confirmDelete: "true" }
+        })
+      );
+    }
+  }),
+  // ── Attachments ──────────────────────────────────────────────────────
+  freeCmd({
+    name: "email-attachment-upload",
+    summary: "Upload a local file as an email attachment and return its attachment ID",
+    options: [
+      { flags: "--file <path>", description: "local file path to upload (required)" },
+      { flags: "--filename <name>", description: "override filename (defaults to file basename)" },
+      { flags: "--mime-type <type>", description: "override MIME type (auto-inferred from safe file extension, fallback application/octet-stream)" }
+    ],
+    async run(opts) {
+      const filePath = required(opts.file, "--file");
+      const contentBase64 = (0, import_node_fs9.readFileSync)(filePath).toString("base64");
+      const filename = opts.filename ? String(opts.filename).trim() : (0, import_node_path6.basename)(filePath);
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/attachments",
+          body: {
+            filename,
+            mimeType: opts.mimeType ? String(opts.mimeType).trim() : inferSafeAttachmentMime(filename),
+            contentBase64
+          },
+          timeoutMs: 6e4
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-attachment-get",
+    summary: "Read metadata and download URL for an owned attachment",
+    options: [{ flags: "--id <attachmentId>", description: "attachment ID (required)" }],
+    async run(opts) {
+      emit(await apiRequest({ path: `/email/attachments/${enc(opts.id, "--id")}` }));
+    }
+  }),
+  freeCmd({
+    name: "email-attachment-delete",
+    summary: "Delete an owned attachment record",
+    options: [
+      { flags: "--id <attachmentId>", description: "attachment ID (required)" },
+      { flags: "--confirm-delete", description: "confirm deletion (required)" }
+    ],
+    async run(opts) {
+      if (!opts.confirmDelete) fail(EXIT.PARAMS, "Confirm deletion with --confirm-delete");
+      emit(
+        await apiRequest({
+          method: "DELETE",
+          path: `/email/attachments/${enc(opts.id, "--id")}`,
+          query: { confirmDelete: "true" }
+        })
+      );
+    }
+  }),
+  // ── Bulk Send & Plan Cancel ──────────────────────────────────────────
+  freeCmd({
+    name: "email-batch-send",
+    summary: "Submit an idempotent personalized bulk email batch (requires --confirm-bulk-send)",
+    options: [
+      { flags: "--body <json>", description: "bulk batch JSON payload (requestId, templateId, receivers, ...)" },
+      { flags: "--body-file <path>", description: "JSON file path or - for stdin" },
+      { flags: "--confirm-bulk-send", description: "confirm user-authorized bulk batch submission (required)" }
+    ],
+    async run(opts) {
+      if (!opts.confirmBulkSend) {
+        fail(EXIT.PARAMS, "Verify recipient list, template, sender, and schedule with the user, then pass --confirm-bulk-send");
+      }
+      const body2 = await readJsonPayload(opts);
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/batches",
+          body: { ...body2, confirmBulkSend: true },
+          timeoutMs: 6e4
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-batch-receipt",
+    summary: "Check submission receipt for a bulk email batch requestId",
+    options: [{ flags: "--request-id <uuid>", description: "batch requestId (required)" }],
+    async run(opts) {
+      emit(await apiRequest({ path: `/email/batches/${enc(opts.requestId, "--request-id")}` }));
+    }
+  }),
+  freeCmd({
+    name: "email-batch-stat",
+    summary: "Check daily sending quota and per-mailbox remaining allowance",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/email/batches/stat" }));
+    }
+  }),
+  freeCmd({
+    name: "email-batch-status-stats",
+    summary: "Check counts of bulk send plans grouped by status",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/email/batches/status-stats" }));
+    }
+  }),
+  freeCmd({
+    name: "email-plans-list",
+    summary: "List scheduled/pending/sent/failed bulk email plans",
+    options: [
+      { flags: "--page <n>", description: "page number (default 1)" },
+      { flags: "--page-size <n>", description: "page size (default 20)" },
+      { flags: "--status <list>", description: "comma-separated status filters, e.g. PENDING,PAUSED" },
+      { flags: "--using-email <address>", description: "filter by sending mailbox" }
+    ],
+    async run(opts) {
+      const statuses = opts.status ? String(opts.status).split(",").map((s) => s.trim()).filter(Boolean) : void 0;
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/plans/list",
+          body: {
+            ...opts.page ? { page: Number(opts.page) } : {},
+            ...opts.pageSize ? { pageSize: Number(opts.pageSize) } : {},
+            ...opts.usingEmail ? { usingEmail: String(opts.usingEmail).trim() } : {},
+            ...statuses?.length ? { filters: { status: statuses } } : {}
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-plan-cancel",
+    summary: "Cancel one pending auto or follow-up email plan before delivery",
+    options: [
+      { flags: "--plan-id <id>", description: "plan ID (required)" },
+      { flags: "--plan-type <type>", description: "auto | followup (required)" },
+      { flags: "--confirm-cancel", description: "confirm plan cancellation (required)" }
+    ],
+    async run(opts) {
+      const planType = required(opts.planType, "--plan-type").trim();
+      if (!["auto", "followup"].includes(planType)) {
+        fail(EXIT.PARAMS, "--plan-type must be auto or followup");
+      }
+      if (!opts.confirmCancel) fail(EXIT.PARAMS, "Confirm cancellation with --confirm-cancel");
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: `/email/plans/${enc(opts.planId, "--plan-id")}/cancel`,
+          body: { planType, confirmCancel: true }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-plans-cancel-many",
+    summary: "Cancel multiple pending bulk email plans",
+    options: [
+      { flags: "--ids <list>", description: "comma-separated plan IDs (required)" },
+      { flags: "--confirm-cancel", description: "confirm cancellation (required)" }
+    ],
+    async run(opts) {
+      const ids = required(opts.ids, "--ids").split(",").map((s) => s.trim()).filter(Boolean);
+      if (!ids.length) fail(EXIT.PARAMS, "--ids must contain at least one plan ID");
+      if (!opts.confirmCancel) fail(EXIT.PARAMS, "Confirm cancellation with --confirm-cancel");
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/plans/cancel-many",
+          body: { ids, confirmCancel: true }
+        })
+      );
+    }
+  }),
+  // ── Conversation Stages / Tags ───────────────────────────────────────
+  freeCmd({
+    name: "email-stages-list",
+    summary: "List built-in and custom outreach conversation stages/tags",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/email/stages" }));
+    }
+  }),
+  freeCmd({
+    name: "email-stage-create",
+    summary: "Create a custom outreach conversation stage/tag",
+    options: [
+      { flags: "--name <text>", description: "stage name (required)" },
+      { flags: "--color <key>", description: "optional color token" }
+    ],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/email/stages",
+          body: {
+            name: required(opts.name, "--name").trim(),
+            ...opts.color ? { color: String(opts.color).trim() } : {}
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-stage-update",
+    summary: "Rename or recolor a custom outreach conversation stage/tag",
+    options: [
+      { flags: "--id <stageId>", description: "custom stage ID (required)" },
+      { flags: "--name <text>", description: "new stage name" },
+      { flags: "--color <key>", description: "new color token" }
+    ],
+    async run(opts) {
+      if (!opts.name && !opts.color) fail(EXIT.PARAMS, "Provide --name and/or --color");
+      emit(
+        await apiRequest({
+          method: "PATCH",
+          path: `/email/stages/${enc(opts.id, "--id")}`,
+          body: {
+            ...opts.name ? { name: String(opts.name).trim() } : {},
+            ...opts.color ? { color: String(opts.color).trim() } : {}
+          }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-stage-delete",
+    summary: "Delete a custom outreach conversation stage/tag",
+    options: [
+      { flags: "--id <stageId>", description: "custom stage ID (required)" },
+      { flags: "--confirm-delete", description: "confirm deletion (required)" }
+    ],
+    async run(opts) {
+      if (!opts.confirmDelete) fail(EXIT.PARAMS, "Confirm deletion with --confirm-delete");
+      emit(
+        await apiRequest({
+          method: "DELETE",
+          path: `/email/stages/${enc(opts.id, "--id")}`,
+          query: { confirmDelete: "true" }
+        })
+      );
+    }
+  }),
+  freeCmd({
+    name: "email-conversation-stage-set",
+    summary: "Set outreach stage/tag on an owned email record or synced conversation thread",
+    options: [
+      { flags: "--conversation-key <key>", description: "emailRecordId or sync:<senderId>:<counterparty> (required)" },
+      { flags: "--stage <nameOrKey>", description: "built-in stage name or custom:<id> key (required)" },
+      { flags: "--summary <text>", description: "optional conversation note/summary" }
+    ],
+    async run(opts) {
+      emit(
+        await apiRequest({
+          method: "PUT",
+          path: "/email/conversations/stage",
+          body: {
+            conversationKey: required(opts.conversationKey, "--conversation-key").trim(),
+            stage: required(opts.stage, "--stage").trim(),
+            ...opts.summary !== void 0 ? { summary: String(opts.summary) } : {}
+          }
+        })
+      );
+    }
+  })
+];
+
 // src/creator-workflows.ts
+var import_node_fs10 = require("fs");
 var projectId = { flags: "--project-id <id>", description: "EasyKOL project ID (required)" };
 var projectScope = { flags: "--scope <scope>", description: "own (default) | workspace (active team administrators, shared summaries only)" };
 var taskId = { flags: "--task-id <id>", description: "ID returned when the task was created (required)" };
@@ -3783,12 +4786,12 @@ var CREATOR_WORKFLOW_COMMANDS = [
     options: [
       projectId,
       ...page,
-      { flags: "--platform <name>", description: "TIKTOK, YOUTUBE or INSTAGRAM" }
+      { flags: "--platform <name>", description: "TIKTOK, YOUTUBE, INSTAGRAM or TWITTER" }
     ],
     async run(opts) {
       const platform = opts.platform?.toUpperCase();
-      if (platform && !["TIKTOK", "YOUTUBE", "INSTAGRAM"].includes(platform)) {
-        fail(EXIT.PARAMS, "--platform must be TIKTOK, YOUTUBE or INSTAGRAM");
+      if (platform && !["TIKTOK", "YOUTUBE", "INSTAGRAM", "TWITTER"].includes(platform)) {
+        fail(EXIT.PARAMS, "--platform must be TIKTOK, YOUTUBE, INSTAGRAM or TWITTER");
       }
       emit(await apiRequest({ path: `${projectPath(opts)}/creators`, query: {
         limit: opts.limit,
@@ -3841,20 +4844,46 @@ var CREATOR_WORKFLOW_COMMANDS = [
     }
   }),
   workflow({
+    name: "favorites-export-columns",
+    summary: "List all supported column keys and default EN/ZH labels for custom favorites Excel exports",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/favorites/export-columns" }));
+    }
+  }),
+  workflow({
     name: "favorites-export",
-    summary: "Start the web\u2019s personal favorites Excel export for one project",
+    summary: "Start the web\u2019s personal favorites Excel export for one project (supports optional custom columns)",
     options: [
       projectId,
       { flags: "--days <n>", description: "export range, 1, 7 or 30 days (required)" },
-      { flags: "--lang <name>", description: "en or zh (default en)" }
+      { flags: "--lang <name>", description: "en or zh (default en)" },
+      { flags: "--columns <json>", description: "optional JSON array of {key, label?} objects to select/order export columns" },
+      { flags: "--columns-file <path>", description: "optional JSON file or - for stdin containing columns array" }
     ],
     async run(opts) {
       const recentDays = Number(required(opts.days, "--days"));
       if (![1, 7, 30].includes(recentDays)) fail(EXIT.PARAMS, "--days must be 1, 7 or 30");
       if (opts.lang && !["en", "zh"].includes(opts.lang)) fail(EXIT.PARAMS, "--lang must be en or zh");
+      if (opts.columns !== void 0 && opts.columnsFile !== void 0) {
+        fail(EXIT.PARAMS, "Pass either --columns or --columns-file, not both");
+      }
+      let columns;
+      if (opts.columns !== void 0 || opts.columnsFile !== void 0) {
+        const raw = opts.columns !== void 0 ? String(opts.columns) : opts.columnsFile === "-" ? await readStdin() : (0, import_node_fs10.readFileSync)(String(opts.columnsFile), "utf8");
+        try {
+          columns = JSON.parse(raw);
+        } catch (err) {
+          fail(EXIT.PARAMS, `Invalid JSON in columns: ${err?.message || String(err)}`);
+        }
+        if (!Array.isArray(columns) || columns.length === 0) {
+          fail(EXIT.PARAMS, "columns must be a non-empty JSON array of {key, label?} objects");
+        }
+      }
       emit(await apiRequest({ method: "POST", path: `${projectPath(opts)}/exports`, body: {
         recentDays,
-        lang: opts.lang
+        lang: opts.lang,
+        ...columns ? { columns } : {}
       }, timeoutMs: 3e4 }));
     }
   }),
@@ -3888,7 +4917,7 @@ var CREATOR_WORKFLOW_COMMANDS = [
 ];
 
 // src/social-data.ts
-var import_node_fs8 = require("fs");
+var import_node_fs11 = require("fs");
 var SOCIAL_DATA_ROUTES = [
   // YouTube (5)
   { path: "youtube/resolve", targetField: "idOrName" },
@@ -3992,7 +5021,7 @@ var SOCIAL_DATA_COMMANDS = [
       if (opts.body !== void 0) {
         body2 = parseJsonObject(String(opts.body), "--body");
       } else if (opts.bodyFile !== void 0) {
-        const raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs8.readFileSync)(String(opts.bodyFile), "utf8");
+        const raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs11.readFileSync)(String(opts.bodyFile), "utf8");
         body2 = parseJsonObject(raw, "--body-file");
       }
       if (opts.target !== void 0) {
@@ -4062,8 +5091,261 @@ var SOCIAL_DATA_COMMANDS = [
   }
 ];
 
+// src/x-search.ts
+var import_node_crypto8 = require("crypto");
+var import_node_fs12 = require("fs");
+function parseList(raw) {
+  if (!raw) return void 0;
+  const items = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  return items.length ? items : void 0;
+}
+function parseIntOpt(raw, flag, min = 0) {
+  if (raw === void 0) return void 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min) fail(EXIT.PARAMS, `${flag} must be an integer >= ${min}`);
+  return n;
+}
+async function readOptionalJsonBody(opts) {
+  if (opts.body !== void 0 && opts.bodyFile !== void 0) {
+    fail(EXIT.PARAMS, "Pass either --body or --body-file, not both");
+  }
+  let raw;
+  if (opts.body !== void 0) raw = String(opts.body);
+  else if (opts.bodyFile !== void 0) {
+    raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs12.readFileSync)(String(opts.bodyFile), "utf8");
+  }
+  if (raw === void 0) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    fail(EXIT.PARAMS, `Invalid JSON body: ${err?.message || String(err)}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    fail(EXIT.PARAMS, "JSON body must be an object");
+  }
+  return { ...parsed };
+}
+var X_SEARCH_COMMANDS = [
+  {
+    name: "x-search-pricing",
+    summary: "Get X (Twitter) and Reddit creator search pricing in AI credits and free-trial balance",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--platform <p>", description: "twitter (default) | reddit" },
+      { flags: "--search-mode <m>", description: "smart | keyword" }
+    ],
+    async run(opts) {
+      if (opts.platform && !["twitter", "reddit"].includes(opts.platform)) {
+        fail(EXIT.PARAMS, "--platform must be twitter or reddit");
+      }
+      if (opts.searchMode && !["smart", "keyword"].includes(opts.searchMode)) {
+        fail(EXIT.PARAMS, "--search-mode must be smart or keyword");
+      }
+      emit(
+        await apiRequest({
+          path: "/x-search/pricing",
+          query: { platform: opts.platform, searchMode: opts.searchMode }
+        })
+      );
+    }
+  },
+  {
+    name: "x-search",
+    summary: "Search X (Twitter) or Reddit creators with filters and idempotent requestId",
+    billing: "X Smart Search / Reddit search AI credits (check x-search-pricing)",
+    options: [
+      { flags: "--query <text>", description: "semantic brief or keyword query (required unless in --body)" },
+      { flags: "--platform <p>", description: "twitter (default) | reddit" },
+      { flags: "--search-mode <m>", description: "smart (default) | keyword" },
+      { flags: "--request-id <uuid>", description: "UUIDv4 for idempotent submit/replay (auto-generated if omitted)" },
+      { flags: "--countries <list>", description: "comma-separated ISO Alpha-2 country codes, e.g. US,GB (maps to accountCountries)" },
+      { flags: "--languages <list>", description: "comma-separated 2-letter ISO language codes, e.g. en" },
+      { flags: "--min-followers <n>", description: "minimum follower count" },
+      { flags: "--max-followers <n>", description: "maximum follower count" },
+      { flags: "--min-avg-views <n>", description: "minimum average post views (maps to minViews + viewMetric=average)" },
+      { flags: "--min-median-views <n>", description: "minimum median post views (maps to minViews + viewMetric=median)" },
+      { flags: "--max-views <n>", description: "maximum post views" },
+      { flags: "--only-with-email", description: "return only creators with a stored/bio contact email (maps to hasEmail=true)" },
+      { flags: "--verified-only", description: "return only verified accounts" },
+      { flags: "--public-only", description: "return only public accounts" },
+      { flags: "--days <n>", description: "recent lookback window in days (1\u2013365)" },
+      { flags: "--limit <n>", description: "candidate limit" },
+      { flags: "--body <json>", description: "optional JSON payload merged with CLI flags" },
+      { flags: "--body-file <path>", description: "optional JSON file or - for stdin" }
+    ],
+    async run(opts) {
+      const body2 = await readOptionalJsonBody(opts);
+      const query = opts.query ?? body2.query;
+      if (typeof query !== "string" || !query.trim()) {
+        fail(EXIT.PARAMS, "--query is required");
+      }
+      const platform = opts.platform ?? body2.platform ?? "twitter";
+      if (!["twitter", "reddit"].includes(String(platform))) {
+        fail(EXIT.PARAMS, "--platform must be twitter or reddit");
+      }
+      const searchMode = opts.searchMode ?? body2.searchMode ?? "smart";
+      if (!["smart", "keyword"].includes(String(searchMode))) {
+        fail(EXIT.PARAMS, "--search-mode must be smart or keyword");
+      }
+      if (opts.minAvgViews !== void 0 && opts.minMedianViews !== void 0) {
+        fail(EXIT.PARAMS, "Pass either --min-avg-views or --min-median-views, not both");
+      }
+      const payload = {
+        ...body2,
+        requestId: String(opts.requestId ?? body2.requestId ?? (0, import_node_crypto8.randomUUID)()),
+        platform,
+        searchMode,
+        query: query.trim()
+      };
+      const countries = parseList(opts.countries);
+      if (countries) payload.accountCountries = countries.map((c) => c.toUpperCase());
+      const languages = parseList(opts.languages);
+      if (languages) payload.languages = languages.map((l) => l.toLowerCase());
+      const minFollowers = parseIntOpt(opts.minFollowers, "--min-followers");
+      if (minFollowers !== void 0) payload.minFollowers = minFollowers;
+      const maxFollowers = parseIntOpt(opts.maxFollowers, "--max-followers");
+      if (maxFollowers !== void 0) payload.maxFollowers = maxFollowers;
+      const minAverageViews = parseIntOpt(opts.minAvgViews, "--min-avg-views");
+      if (minAverageViews !== void 0) {
+        payload.minViews = minAverageViews;
+        payload.viewMetric = "average";
+      }
+      const minMedianViews = parseIntOpt(opts.minMedianViews, "--min-median-views");
+      if (minMedianViews !== void 0) {
+        payload.minViews = minMedianViews;
+        payload.viewMetric = "median";
+      }
+      const maxViews = parseIntOpt(opts.maxViews, "--max-views");
+      if (maxViews !== void 0) payload.maxViews = maxViews;
+      if (opts.onlyWithEmail) payload.hasEmail = true;
+      if (opts.verifiedOnly) payload.verifiedOnly = true;
+      if (opts.publicOnly) payload.publicOnly = true;
+      const days = parseIntOpt(opts.days, "--days", 1);
+      if (days !== void 0) payload.days = days;
+      const limit = parseIntOpt(opts.limit, "--limit", 1);
+      if (limit !== void 0) payload.limit = limit;
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/x-search/search",
+          body: payload,
+          timeoutMs: 12e4
+        })
+      );
+    }
+  },
+  {
+    name: "x-search-result",
+    summary: "Read a saved X (Twitter) or Reddit creator search result by requestId",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--request-id <uuid>", description: "original search requestId (required)" },
+      { flags: "--query <text>", description: "original query string (required)" },
+      { flags: "--platform <p>", description: "twitter (default) | reddit" },
+      { flags: "--search-mode <m>", description: "smart (default) | keyword" }
+    ],
+    async run(opts) {
+      const requestId2 = required(opts.requestId, "--request-id").trim();
+      const query = required(opts.query, "--query").trim();
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/x-search/search/result",
+          body: {
+            requestId: requestId2,
+            query,
+            platform: opts.platform ?? "twitter",
+            searchMode: opts.searchMode ?? "smart"
+          },
+          timeoutMs: 45e3
+        })
+      );
+    }
+  },
+  {
+    name: "x-search-history",
+    summary: "List recent X creator searches or read one saved search detail by requestId",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--request-id <uuid>", description: "optional specific requestId to read full detail" },
+      { flags: "--offset <n>", description: "pagination offset for history list" },
+      { flags: "--include-total", description: "include total count in history list" }
+    ],
+    async run(opts) {
+      if (opts.requestId) {
+        emit(
+          await apiRequest({
+            path: `/x-search/history/${encodeURIComponent(String(opts.requestId).trim())}`
+          })
+        );
+        return;
+      }
+      emit(
+        await apiRequest({
+          path: "/x-search/history",
+          query: {
+            offset: opts.offset,
+            includeTotal: opts.includeTotal ? "true" : void 0
+          }
+        })
+      );
+    }
+  },
+  {
+    name: "x-search-project-status",
+    summary: "Check project favorite status for creators in authorized X searches",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--request-ids <list>", description: "comma-separated X search requestIds (required)" }
+    ],
+    async run(opts) {
+      const requestIds = parseList(required(opts.requestIds, "--request-ids"));
+      if (!requestIds?.length) fail(EXIT.PARAMS, "--request-ids must contain at least one ID");
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/x-search/project-status",
+          body: { requestIds }
+        })
+      );
+    }
+  },
+  {
+    name: "x-search-favorite",
+    summary: "Save or update X creator search results in an owned EasyKOL project",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--project-id <id>", description: "owned EasyKOL project ID (required)" },
+      { flags: "--request-ids <list>", description: "comma-separated X search requestIds (required)" },
+      { flags: "--creator-ids <list>", description: "comma-separated X creator IDs (1\u2013200, required)" },
+      { flags: "--attitude <val>", description: "LIKE (default) | DISLIKE | NORATE" }
+    ],
+    async run(opts) {
+      const projectId2 = required(opts.projectId, "--project-id").trim();
+      const requestIds = parseList(required(opts.requestIds, "--request-ids"));
+      const creatorIds = parseList(required(opts.creatorIds, "--creator-ids"));
+      const attitude = String(opts.attitude ?? "LIKE").toUpperCase();
+      if (!requestIds?.length) fail(EXIT.PARAMS, "--request-ids must contain at least one ID");
+      if (!creatorIds?.length || creatorIds.length > 200) {
+        fail(EXIT.PARAMS, "--creator-ids must contain 1\u2013200 IDs");
+      }
+      if (!["LIKE", "DISLIKE", "NORATE"].includes(attitude)) {
+        fail(EXIT.PARAMS, "--attitude must be LIKE, DISLIKE, or NORATE");
+      }
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/x-search/project-favorite",
+          body: { projectId: projectId2, requestIds, creatorIds, attitude }
+        })
+      );
+    }
+  }
+];
+
 // src/commands.ts
-function parseList(v) {
+function parseList2(v) {
   if (!v) return void 0;
   const arr = v.split(",").map((s) => s.trim()).filter(Boolean);
   return arr.length ? arr : void 0;
@@ -4088,8 +5370,8 @@ function normPlatform(p) {
 }
 function baseFilters(opts) {
   return {
-    regions: parseList(opts.regions),
-    languages: parseList(opts.languages),
+    regions: parseList2(opts.regions),
+    languages: parseList2(opts.languages),
     minSubscribers: num(opts.minSubscribers),
     maxSubscribers: num(opts.maxSubscribers),
     avgMin: num(opts.avgMin),
@@ -4212,8 +5494,8 @@ var API_COMMANDS = [
         seedProfileUrl,
         hasVideoCart: opts.hasVideoCart ? true : void 0,
         dedupDays: num(opts.dedupDays) ?? 3,
-        regions: parseList(opts.regions),
-        languages: parseList(opts.languages),
+        regions: parseList2(opts.regions),
+        languages: parseList2(opts.languages),
         minSubscribers: num(opts.minSubscribers),
         maxSubscribers: num(opts.maxSubscribers),
         minVideosAverageViews: num(opts.minAvgViews),
@@ -4242,12 +5524,14 @@ var API_COMMANDS = [
   },
   {
     name: "creator-recent-posts",
-    summary: "List recent posts stored for one YouTube, TikTok or Instagram creator profile",
+    summary: "List recent posts stored for one YouTube, TikTok or Instagram creator profile (with viral outlierMultiple vs medianViewBaseline)",
     billing: "0.1 AI credits per successful query; failed queries do not charge",
     options: [
       { flags: "--url <url>", description: "creator profile URL (required)" },
       { flags: "--limit <n>", description: "maximum results, 1\u201360 (default 20)" },
-      { flags: "--content-type <type>", description: "optional content filter: videos, shorts (YouTube), or reels (Instagram)" }
+      { flags: "--content-type <type>", description: "optional content filter: videos, shorts (YouTube), or reels (Instagram)" },
+      { flags: "--compact", description: "truncate post caption/title text to 140 chars to save LLM context tokens" },
+      { flags: "--min-outlier <n>", description: "return only viral outlier posts with views >= n * medianViewBaseline (e.g. 2.5)" }
     ],
     async run(opts) {
       const url2 = required(opts.url, "--url");
@@ -4260,10 +5544,24 @@ var API_COMMANDS = [
         }
         contentType = normalized;
       }
+      let minOutlierMultiple;
+      if (opts.minOutlier !== void 0) {
+        const parsed = Number(opts.minOutlier);
+        if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1e3) {
+          fail(EXIT.PARAMS, "--min-outlier must be a number between 0.01 and 1000");
+        }
+        minOutlierMultiple = parsed;
+      }
       emit(await apiRequest({
         method: "POST",
         path: "/creators/recent-posts",
-        body: { url: url2, limit, ...contentType ? { contentType } : {} },
+        body: {
+          url: url2,
+          limit,
+          ...contentType ? { contentType } : {},
+          ...opts.compact ? { compact: true } : {},
+          ...minOutlierMultiple !== void 0 ? { minOutlierMultiple } : {}
+        },
         timeoutMs: 45e3
       }));
     }
@@ -4323,9 +5621,9 @@ var API_COMMANDS = [
       { flags: "--timeout <s>", description: "poll timeout in seconds (default 180)" }
     ],
     async run(opts) {
-      const ttUrls = parseList(opts.ttUrls) ?? [];
-      const ytbUrls = parseList(opts.ytUrls) ?? [];
-      const insUrls = parseList(opts.insUrls) ?? [];
+      const ttUrls = parseList2(opts.ttUrls) ?? [];
+      const ytbUrls = parseList2(opts.ytUrls) ?? [];
+      const insUrls = parseList2(opts.insUrls) ?? [];
       if (!ttUrls.length && !ytbUrls.length && !insUrls.length) {
         fail(EXIT.PARAMS, "At least one of --tt-urls / --yt-urls / --ins-urls is required");
       }
@@ -4421,7 +5719,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto8.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto9.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -4548,7 +5846,7 @@ var API_COMMANDS = [
       const body2 = {
         sentence: required(opts.sentence, "--sentence"),
         platform: normPlatform(opts.platform),
-        exclude: parseList(opts.exclude) ?? [],
+        exclude: parseList2(opts.exclude) ?? [],
         ...baseFilters(opts)
       };
       const data = await apiRequest({ method: "POST", path: "/intelligent-search/more-words", body: body2 });
@@ -4574,7 +5872,7 @@ var API_COMMANDS = [
       ...FILTER_OPTIONS
     ],
     async run(opts) {
-      const regions = parseList(opts.regions);
+      const regions = parseList2(opts.regions);
       required(regions, "--regions");
       const minSubscribers = num(opts.minSubscribers);
       if (minSubscribers === void 0) fail(EXIT.PARAMS, "Missing required option --min-subscribers");
@@ -4595,14 +5893,14 @@ var API_COMMANDS = [
         sentence: required(opts.sentence, "--sentence"),
         platform: normPlatform(opts.platform),
         limit,
-        canonicalTags: parseList(opts.tags),
-        keywords: parseList(opts.keywords),
+        canonicalTags: parseList2(opts.tags),
+        keywords: parseList2(opts.keywords),
         hasContactInfo: opts.hasContact ? true : void 0,
         gender: opts.gender,
         regions,
         minSubscribers,
         avgMin,
-        languages: parseList(opts.languages),
+        languages: parseList2(opts.languages),
         maxSubscribers: num(opts.maxSubscribers),
         avgMax: num(opts.avgMax)
       };
@@ -4617,8 +5915,11 @@ var API_COMMANDS = [
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
+  ...EMAIL_MAILBOX_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
-  ...SOCIAL_DATA_COMMANDS
+  ...SOCIAL_DATA_COMMANDS,
+  ...X_SEARCH_COMMANDS,
+  ...CAMPAIGN_OPS_COMMANDS
 ];
 function describe2(cmd) {
   return {

@@ -8,18 +8,18 @@ profile URL.
 
 | Workflow | YouTube | TikTok | Instagram | X (Twitter) |
 |----------|:-------:|:------:|:---------:|:-----------:|
-| `search-v2` / `parse-v2` | ✓ | ✓ | ✓ | — |
-| Legacy `search`, `parse`, `more-words` | ✓ | ✓ | ✓ | — |
-| [X Smart Search and project favorites on the website](search-workflow.md#x-twitter-creator-search) | — | — | — | ✓ |
+| `search-v2` / `parse-v2` (incl. `--excluded-regions`, `--faceless`, persona flags) | ✓ | ✓ | ✓ | — |
+| `x-search` / `x-search-favorite` / `x-search-history` | — | — | — | ✓ (also Reddit) |
 | `competitor-research-*` (按竞品) | ✓ | ✓ | ✓ | — |
 | `social-data` / `social-data-limits` (0-credit live public data) | ✓ (5 routes) | ✓ (4 routes) | ✓ (3 routes) | ✓ (`x/user`, `x/tweets`) |
 | `kol` profile lookup | ✓ | ✓ | ✓ | Basic profile |
 | `similar` | ✓ | ✓ | ✓ | — |
 | `creator-recent-posts` (optional `--content-type videos\|shorts\|reels`) | ✓ (`videos`/`shorts`) | ✓ | ✓ (`reels`) | — |
-| `creators-by-email` and `emails` | ✓ | ✓ | ✓ | — |
+| `creators-by-email` | ✓ | ✓ | ✓ | ✓ |
+| `emails` (bulk extraction) | ✓ | ✓ | ✓ | — |
 | `audience` and `fake-followers` | ✓ | ✓ | ✓ | — |
 | [Lite Audience screening](lite-audience.md) on the website | ✓ | ✓ | ✓ | — |
-| API favorites list, sharing and Excel export | ✓ | ✓ | ✓ | — |
+| API favorites list, sharing and custom-column Excel export | ✓ | ✓ | ✓ | ✓ |
 | `tiktok-cart` | — | ✓ | — | — |
 | `video` | ✓ | ✓ | ✓ (posts/reels) | — |
 
@@ -99,5 +99,7 @@ metrics unknown. Use X Smart Search for X post-view filters and result evidence.
 
 ## Host Environments
 
-Claude Code, Cursor, Codex — supported (all have API helper execution).
-**ChatGPT — not supported** (no shell access).
+Claude Code, Cursor, Codex — supported via bundled `api.cjs` **or** the hosted
+Remote MCP Server (`https://app.easykol.com/mcp`, OAuth 2.1 or API Key).
+ChatGPT and other MCP-enabled web/desktop clients can connect directly via the
+[hosted Remote MCP Server](mcp-server.md) without shell access.

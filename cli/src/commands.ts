@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { BUDGET_COMMANDS } from './budget'
+import { CAMPAIGN_OPS_COMMANDS } from './campaign-ops'
 import { COMPETITOR_RESEARCH_COMMANDS } from './competitor-research'
 import { SEARCH_COMMANDS } from './search'
 import { DISCOVERY_COMMANDS } from './discovery'
 import { HASHTAG_COMMANDS } from './hashtag-discovery'
 import { EMAIL_COMMANDS } from './email'
+import { EMAIL_MAILBOX_COMMANDS } from './email-mailbox'
 import { CREATOR_WORKFLOW_COMMANDS } from './creator-workflows'
 import { SOCIAL_DATA_COMMANDS } from './social-data'
+import { X_SEARCH_COMMANDS } from './x-search'
 import {
   apiCall,
   apiRequest,
@@ -255,12 +258,14 @@ export const API_COMMANDS: CommandDef[] = [
   },
   {
     name: 'creator-recent-posts',
-    summary: 'List recent posts stored for one YouTube, TikTok or Instagram creator profile',
+    summary: 'List recent posts stored for one YouTube, TikTok or Instagram creator profile (with viral outlierMultiple vs medianViewBaseline)',
     billing: '0.1 AI credits per successful query; failed queries do not charge',
     options: [
       { flags: '--url <url>', description: 'creator profile URL (required)' },
       { flags: '--limit <n>', description: 'maximum results, 1–60 (default 20)' },
       { flags: '--content-type <type>', description: 'optional content filter: videos, shorts (YouTube), or reels (Instagram)' },
+      { flags: '--compact', description: 'truncate post caption/title text to 140 chars to save LLM context tokens' },
+      { flags: '--min-outlier <n>', description: 'return only viral outlier posts with views >= n * medianViewBaseline (e.g. 2.5)' },
     ],
     async run(opts) {
       const url = required<string>(opts.url, '--url')
@@ -273,10 +278,24 @@ export const API_COMMANDS: CommandDef[] = [
         }
         contentType = normalized
       }
+      let minOutlierMultiple: number | undefined
+      if (opts.minOutlier !== undefined) {
+        const parsed = Number(opts.minOutlier)
+        if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1000) {
+          fail(EXIT.PARAMS, '--min-outlier must be a number between 0.01 and 1000')
+        }
+        minOutlierMultiple = parsed
+      }
       emit(await apiRequest({
         method: 'POST',
         path: '/creators/recent-posts',
-        body: { url, limit, ...(contentType ? { contentType } : {}) },
+        body: {
+          url,
+          limit,
+          ...(contentType ? { contentType } : {}),
+          ...(opts.compact ? { compact: true } : {}),
+          ...(minOutlierMultiple !== undefined ? { minOutlierMultiple } : {}),
+        },
         timeoutMs: 45_000,
       }))
     },
@@ -633,8 +652,11 @@ export const API_COMMANDS: CommandDef[] = [
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
+  ...EMAIL_MAILBOX_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
   ...SOCIAL_DATA_COMMANDS,
+  ...X_SEARCH_COMMANDS,
+  ...CAMPAIGN_OPS_COMMANDS,
 ]
 
 /** schema-friendly view of a command (no handler). */

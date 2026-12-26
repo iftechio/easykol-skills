@@ -2,10 +2,11 @@
 
 See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
 
-Use the independent [Lite Audience page](https://app.easykol.com/audience?view=liteAudience)
-when the user asks for 轻度受众分析, 超轻度受众分析, or the 0.1-credit
-batch screen. The full audience report has its own 1× / 2× / 6× tiers and
-commands. The signed-in web flow is the supported Skill entry for Lite batches.
+Use `lite-audience-preview`, `lite-audience-submit`, `lite-audience-get`, `lite-audience-list`,
+and `lite-audience-export` via `scripts/api.cjs` (or the [Lite Audience page](https://app.easykol.com/audience?view=liteAudience)
+for visual inspection) when the user asks for 轻度受众分析, 超轻度受众分析, or the
+0.1-credit batch screen across up to 100 mixed TikTok, Instagram, and YouTube
+profiles. The full audience report has its own 1× / 2× / 6× tiers and commands.
 
 1. Verify the EasyKOL account. Enter up to 100 **TikTok, Instagram or YouTube**
    profiles in a mixed batch, one per line, and select the target market.

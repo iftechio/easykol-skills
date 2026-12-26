@@ -132,6 +132,34 @@ Subjects stay `Re: <first email subject>`; per-follow-up subjects are unsupporte
 Sequence access follows the web template access rules; enterprise members can
 configure accessible shared sequences, which also affects team pending schedules.
 
+## Inbox, drafts, attachments, bulk batches and conversation stages (API)
+
+All commands below cost **0 AI credits** and operate strictly on the
+authenticated account's owned mailboxes and records:
+
+- **Inbox & sync**: `email-inbox-messages --email <mailbox>` lists synced messages
+  with `--folder`, `--from`, `--to`, `--subject`; `email-inbox-message --id <id>`
+  reads the full text/HTML body and attachment metadata; `email-inbox-threads`
+  and `email-inbox-thread --email <mailbox> --counterparty <addr>` read synced
+  conversations chronologically; `email-inbox-stats` reports sync counts;
+  `email-inbox-sync` triggers a background mailbox sync.
+- **Saved drafts CRUD**: `email-draft-list`, `email-draft-get --id <id>`,
+  `email-draft-save --body <json>` (supports `expectedUpdatedAt` optimistic lock;
+  never sends mail), and `email-draft-delete --id <id> --confirm-delete`.
+- **Attachments**: `email-attachment-upload --file <path>` uploads a local file
+  to EasyKOL storage and returns an attachment ID; `email-attachment-get --id <id>`
+  and `email-attachment-delete --id <id> --confirm-delete` manage owned attachments.
+- **Bulk send batches & plan cancellation**: Check allowance with `email-batch-stat`
+  and queue counts with `email-batch-status-stats` / `email-plans-list`. Submit an
+  idempotent bulk batch only after explicit user review with
+  `email-batch-send --body-file <file> --confirm-bulk-send` (include a fresh UUID
+  `requestId`; never auto-retry on timeout — inspect `email-batch-receipt --request-id <uuid>`).
+  Cancel pending plans before delivery using `email-plan-cancel --plan-id <id> --plan-type auto|followup --confirm-cancel`
+  or `email-plans-cancel-many --ids <id1,id2> --confirm-cancel`.
+- **Conversation stages / tags**: `email-stages-list`, `email-stage-create`,
+  `email-stage-update`, `email-stage-delete --confirm-delete`, and
+  `email-conversation-stage-set --conversation-key <emailRecordId|sync:...> --stage <nameOrKey>`.
+
 ## Sending a single email
 
 Use the [web batch workflow](email-web.md#personalized-bulk-sending) for groups.

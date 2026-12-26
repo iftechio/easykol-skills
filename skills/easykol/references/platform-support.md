@@ -11,9 +11,11 @@ profile URL.
 | `search-v2` / `parse-v2` | ✓ | ✓ | ✓ | — |
 | Legacy `search`, `parse`, `more-words` | ✓ | ✓ | ✓ | — |
 | [X Smart Search and project favorites on the website](search-workflow.md#x-twitter-creator-search) | — | — | — | ✓ |
+| `competitor-research-*` (按竞品) | ✓ | ✓ | ✓ | — |
+| `social-data` / `social-data-limits` (0-credit live public data) | ✓ (5 routes) | ✓ (4 routes) | ✓ (3 routes) | ✓ (`x/user`, `x/tweets`) |
 | `kol` profile lookup | ✓ | ✓ | ✓ | Basic profile |
 | `similar` | ✓ | ✓ | ✓ | — |
-| `creator-recent-posts` | ✓ | ✓ | ✓ | — |
+| `creator-recent-posts` (optional `--content-type videos\|shorts\|reels`) | ✓ (`videos`/`shorts`) | ✓ | ✓ (`reels`) | — |
 | `creators-by-email` and `emails` | ✓ | ✓ | ✓ | — |
 | `audience` and `fake-followers` | ✓ | ✓ | ✓ | — |
 | [Lite Audience screening](lite-audience.md) on the website | ✓ | ✓ | ✓ | — |
@@ -21,8 +23,25 @@ profile URL.
 | `tiktok-cart` | — | ✓ | — | — |
 | `video` | ✓ | ✓ | ✓ (posts/reels) | — |
 
-A dash marks a platform outside the documented workflow. The [video URL
-table](#video-supported-url-types) also covers Facebook and Threads.
+A dash marks a platform outside the documented workflow. In addition to the four
+platforms above, the [0-credit Social Data API](social-data.md) also covers
+**Threads**, **Reddit**, **Facebook**, and **LinkedIn**, and the
+[video URL table](#video-supported-url-types) also covers Facebook and Threads.
+
+### 8-Platform 0-Credit Social Data API (`social-data`)
+
+| Platform | Available `--endpoint` paths | Notes |
+|---|---|---|
+| YouTube | `youtube/resolve`, `youtube/channel`, `youtube/channel-videos`, `youtube/video`, `youtube/related` | Public stats, bio contacts, up to 12 recent videos, up to 20 related videos |
+| Instagram | `instagram/user`, `instagram/posts`, `instagram/post` | Public stats, bio contacts, up to 12 recent posts |
+| TikTok | `tiktok/resolve`, `tiktok/user`, `tiktok/videos`, `tiktok/video` | Public stats, bio contacts, up to 12 recent videos |
+| X (Twitter) | `x/user`, `x/tweets` | Public profile stats/bio; up to 10 tweet IDs per call |
+| Threads | `threads/user`, `threads/posts`, `threads/post` | Public profile, up to 12 recent posts, single post |
+| Reddit | `reddit/user`, `reddit/posts`, `reddit/post` | User profile, user/subreddit posts (up to 12), single post (no comment tree) |
+| Facebook | `facebook/page`, `facebook/videos`, `facebook/post` | Public Page, up to 12 videos/Reels, single post/video |
+| LinkedIn | `linkedin/company`, `linkedin/profile`, `linkedin/post` | Public company page (with up to 12 posts), public profile, single post |
+
+See [8-platform 0-credit Social Data API](social-data.md) for flags, limits, and scope.
 
 ## Field Notes by Command
 

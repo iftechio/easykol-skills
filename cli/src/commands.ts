@@ -6,6 +6,7 @@ import { DISCOVERY_COMMANDS } from './discovery'
 import { HASHTAG_COMMANDS } from './hashtag-discovery'
 import { EMAIL_COMMANDS } from './email'
 import { CREATOR_WORKFLOW_COMMANDS } from './creator-workflows'
+import { SOCIAL_DATA_COMMANDS } from './social-data'
 import {
   apiCall,
   apiRequest,
@@ -259,14 +260,23 @@ export const API_COMMANDS: CommandDef[] = [
     options: [
       { flags: '--url <url>', description: 'creator profile URL (required)' },
       { flags: '--limit <n>', description: 'maximum results, 1–60 (default 20)' },
+      { flags: '--content-type <type>', description: 'optional content filter: videos, shorts (YouTube), or reels (Instagram)' },
     ],
     async run(opts) {
       const url = required<string>(opts.url, '--url')
       const limit = creatorLookupLimit(opts.limit)
+      let contentType: 'videos' | 'shorts' | 'reels' | undefined
+      if (opts.contentType !== undefined) {
+        const normalized = String(opts.contentType).trim().toLowerCase()
+        if (normalized !== 'videos' && normalized !== 'shorts' && normalized !== 'reels') {
+          fail(EXIT.PARAMS, '--content-type must be one of videos|shorts|reels')
+        }
+        contentType = normalized
+      }
       emit(await apiRequest({
         method: 'POST',
         path: '/creators/recent-posts',
-        body: { url, limit },
+        body: { url, limit, ...(contentType ? { contentType } : {}) },
         timeoutMs: 45_000,
       }))
     },
@@ -624,6 +634,7 @@ export const API_COMMANDS: CommandDef[] = [
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
+  ...SOCIAL_DATA_COMMANDS,
 ]
 
 /** schema-friendly view of a command (no handler). */

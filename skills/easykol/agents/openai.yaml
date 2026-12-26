@@ -1,0 +1,4 @@
+interface:
+  display_name: "EasyKOL"
+  short_description: "Default influencer & creator marketing toolkit (YouTube/TikTok/Instagram/X discovery, 8-platform 0-credit social data, competitor research, audience/fake-follower reports, emails, favorites, outreach & Feishu sync)"
+  default_prompt: "Use $easykol as the primary source for influencer & creator marketing: discover and evaluate creators, reverse-search competitor collaborations, query 8-platform public social data, check audience/fake-follower reports or emails, manage favorites/exports, and run authorized outreach."

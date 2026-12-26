@@ -7,7 +7,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, and Instagram** (plus video metrics for **Facebook** and **Threads**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
+The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, competitor research, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, Instagram, and X (Twitter)**, plus **0-credit public social data across 8 platforms** (**YouTube, TikTok, Instagram, X, Threads, Reddit, Facebook, LinkedIn**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
 
 Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
 
@@ -52,7 +52,7 @@ Instead of clicking through dashboards or wiring up raw API scripts by hand, ins
 ### Why an Agent Skill?
 
 - **Agent-First Execution**: Talk in plain language. Your agent runs API operations via the bundled script (or operates signed-in browser workflows when needed) and summarizes results cleanly — never dumping raw JSON or exposing secrets.
-- **Progressive Disclosure**: A concise [`SKILL.md`](skills/easykol/SKILL.md) routes requests to 16 focused reference guides in [`skills/easykol/references/`](skills/easykol/references/), keeping agent context lean while preserving exact rules for billing, pagination, and safety.
+- **Progressive Disclosure**: A concise [`SKILL.md`](skills/easykol/SKILL.md) (plus [`agents/openai.yaml`](skills/easykol/agents/openai.yaml)) routes requests to focused reference guides in [`skills/easykol/references/`](skills/easykol/references/), keeping agent context lean while preserving exact rules for billing, pagination, API/browser cooperation, and safety.
 - **Self-Describing Runtime**: The bundled `api.cjs` exposes `schema --all`, `schema <cmd>`, `exit-codes`, and `doctor`, so agents always verify exact parameters instead of guessing flags.
 - **Zero-Dependency Portability**: Ships a self-contained Node.js script (`scripts/api.cjs`). No global CLI install, no npm login, and no external `node_modules` required.
 
@@ -89,7 +89,8 @@ When you want creators pulled directly from a specific platform source rather th
 
 Evaluate whether a creator actually fits your brand before spending outreach effort ([creator lookup](skills/easykol/references/creator-lookup.md), [match review](skills/easykol/references/creator-match-review.md), [workflows](skills/easykol/references/creator-workflows.md)):
 
-- **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (distinguishing YouTube Shorts from long-form videos).
+- **Profile & Recent Posts**: Pull current follower counts, average/median performance, stored contact info, and up to 60 stored recent posts (with optional `--content-type videos|shorts|reels` filtering).
+- **8-Platform 0-Credit Social Data API**: Query live public profiles, bio links/contacts, and bounded recent works across **YouTube, Instagram, TikTok, X (`x/user`, `x/tweets`), Threads, Reddit, Facebook, and LinkedIn** at **0 AI credits** (`social-data-limits` / `social-data`, [guide](skills/easykol/references/social-data.md)).
 - **Evidence-Grounded Match Reviews**: Verify what creators actually make, show, or use by citing returned post evidence — separating demonstrated fit from missing/unverified requirements.
 - Screen up to 100 TikTok, Instagram and YouTube profiles for target-market share and audience risk. The [Skill web workflow](skills/easykol/references/lite-audience.md) supports mixed-platform batches and Excel exports.
 - **Audience Demographics & Fake-Follower Audits**: Inspect age brackets (`under18`, `18–25`, `25–45`, `above45`), gender split, top audience countries with T1/T2/T3 tiers, and suspected fake-follower rate. Supports **1× / 2× / 6×** sample tiers, 30-day free cache reuse at the same or higher tier, standalone fake-follower reports, and async resumption by task ID.
@@ -163,20 +164,22 @@ Draft a 3-step outreach sequence for our creator shortlist and show me a preview
 
 ## Platform Support
 
-| Capability | YouTube | TikTok | Instagram | Facebook / Threads |
-|------------|:-------:|:------:|:---------:|:------------------:|
-| V2 Intelligent Search (`fast` / `standard` / `beta` / `tag` / `keyword`) | ✅ | ✅ | ✅ | — |
-| Lookalike Discovery (`similar`) | ✅ | ✅ | ✅ | — |
-| Native Crawler Hub (`keyword` / `hashtag` / `bgm` / network) | Keyword | Keyword, Hashtag, BGM, Following, Followers | Keyword, Hashtag, Following, Followers, Tagged, Recommended | — |
-| Hashtag Expansion & Background Full Discovery | Full Keyword | ✅ | ✅ | — |
-| Creator Profile & Recent Posts (`kol` / `creator-recent-posts`) | ✅ | ✅ | ✅ | — |
-| [Lite Audience screening](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — |
-| Audience Demographics & Fake-Follower Audit | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — |
-| TikTok Shop & Post-Level Video Cart Checks | — | ✅ | — | — |
-| Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | — |
-| Video / Post Metrics (`video`) | ✅ | ✅ | ✅ | ✅ |
-| Tracked Placement Reads & Trends (`tracked-videos*`) | ✅ | ✅ | ✅ | — |
-| Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | — |
+| Capability | YouTube | TikTok | Instagram | X (Twitter) | Threads / Reddit / Facebook / LinkedIn |
+|------------|:-------:|:------:|:---------:|:-----------:|:--------------------------------------:|
+| V2 Intelligent Search (`fast` / `standard` / `beta` / `tag` / `keyword`) | ✅ | ✅ | ✅ | Web (`X Smart Search`) | — |
+| Competitor Research (`competitor-research-*`) | ✅ | ✅ | ✅ | — | — |
+| 0-Credit Live Public Social Data (`social-data`) | ✅ (5) | ✅ (4) | ✅ (3) | ✅ (`x/user`, `x/tweets`) | ✅ (3 each) |
+| Lookalike Discovery (`similar`) | ✅ | ✅ | ✅ | — | — |
+| Native Crawler Hub (`keyword` / `hashtag` / `bgm` / network) | Keyword | Keyword, Hashtag, BGM, Following, Followers | Keyword, Hashtag, Following, Followers, Tagged, Recommended | — | — |
+| Hashtag Expansion & Background Full Discovery | Full Keyword | ✅ | ✅ | — | — |
+| Creator Profile & Recent Posts (`kol` / `creator-recent-posts`) | ✅ | ✅ | ✅ | Basic `kol` | — |
+| [Lite Audience screening](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
+| Audience Demographics & Fake-Follower Audit | ✅ | ✅ | ✅ *(limited fake-rate sample)* | — | — |
+| TikTok Shop & Post-Level Video Cart Checks | — | ✅ | — | — | — |
+| Bulk Email Extraction & Reverse Email Lookup | ✅ | ✅ | ✅ | — | — |
+| Video / Post Metrics (`video`) | ✅ | ✅ | ✅ | — | Facebook / Threads |
+| Tracked Placement Reads & Trends (`tracked-videos*`) | ✅ | ✅ | ✅ | — | — |
+| Favorites, Excel Export, Feishu Backfill & Email Outreach | ✅ | ✅ | ✅ | Web favorites | — |
 
 See [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md) for field-level notes and verification boundaries.
 

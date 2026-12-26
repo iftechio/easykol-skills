@@ -7,7 +7,7 @@
 
 [English](README.md) | **简体中文**
 
-**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram** 达人发现、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填（视频数据查询同时支持 **Facebook** 与 **Threads**）。
+**[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram、X (Twitter)** 达人发现、按竞品反查、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填，并内置 **8 平台 0 积分免费社媒基础数据 API**（**YouTube、TikTok、Instagram、X、Threads、Reddit、Facebook、LinkedIn**）。
 
 专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
 
@@ -88,7 +88,8 @@
 
 在建联和付费投放前，用真实作品和受众数据做判断（详见 [库存查询](skills/easykol/references/creator-lookup.md)、[匹配核验规范](skills/easykol/references/creator-match-review.md)、[达人工作流](skills/easykol/references/creator-workflows.md)）：
 
-- **档案与近期作品**：一键获取粉丝数、均播/中位数表现、公开联系方式，以及最多 60 条近期库存作品（自动区分 YouTube Shorts 与长视频）。
+- **档案与近期作品**：一键获取粉丝数、均播/中位数表现、公开联系方式，以及最多 60 条近期库存作品（支持 `--content-type videos|shorts|reels` 按类型筛选，自动区分 YouTube Shorts 与长视频）。
+- **8 平台 0 积分社媒基础数据 API**：通过 `social-data-limits` / `social-data` 实时查询 **YouTube、Instagram、TikTok、X（`x/user`、`x/tweets`）、Threads、Reddit、Facebook、LinkedIn** 公开主页、Bio 联系方式与近期公开作品，**全程 0 AI 积分**（详见 [8 平台免费社媒数据文档](skills/easykol/references/social-data.md)）。
 - **作品证据驱动的推荐审查**：要求 Agent 基于 EasyKOL 返回的真实作品与数据给出判断，明确区分“已证实匹配”“证据不足待核”和“未验证条件”，杜绝空口编造。
 - **受众画像与假粉检测**：查看受众年龄分布（18 岁以下 / 18–25 / 25–45 / 45+）、性别比例、核心受众国家（含 T1/T2/T3 分级）与疑似假粉率；支持 **1× / 2× / 6×** 三档采样规模、30 天同档或更高档报告免费复用、独立假粉报告以及异步任务断点查询。
 - 用 Skill 的 [超轻度受众分析入口](skills/easykol/references/lite-audience.md) 批量初筛 **TikTok、Instagram、YouTube** 达人的受众地区、目标市场占比和风险。单批最多 100 位，可混合平台，结果可导出 Excel。
@@ -162,20 +163,22 @@
 
 ## 平台支持矩阵
 
-| 功能模块 | YouTube | TikTok | Instagram | Facebook / Threads |
-|----------|:-------:|:------:|:---------:|:------------------:|
-| 智能搜索 V2（`fast` / `standard` / `beta` / `tag` / `keyword`） | ✅ | ✅ | ✅ | — |
-| 相似达人推荐（`similar`） | ✅ | ✅ | ✅ | — |
-| 原生爬虫合辑 | 关键词 | 关键词、标签、BGM、关注、粉丝 | 关键词、标签、关注、粉丝、被标记、推荐列表 | — |
-| 标签裂变 & 后台全量抓取 | 关键词全量 | ✅ | ✅ | — |
-| 达人档案 & 近期库存作品（`kol` / `creator-recent-posts`） | ✅ | ✅ | ✅ | — |
-| 受众画像 & 假粉分析 | ✅ | ✅ | ✅ *（假粉样本有限）* | — |
-| [超轻度受众分析](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — |
-| TikTok Shop & 视频挂车锚点核验 | — | ✅ | — | — |
-| 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | — |
-| 视频 / 帖子数据查询（`video`） | ✅ | ✅ | ✅ | ✅ |
-| 已跟踪投放视频 & 历史趋势（`tracked-videos*`） | ✅ | ✅ | ✅ | — |
-| 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | — |
+| 功能模块 | YouTube | TikTok | Instagram | X (Twitter) | Threads / Reddit / Facebook / LinkedIn |
+|----------|:-------:|:------:|:---------:|:-----------:|:--------------------------------------:|
+| 智能搜索 V2（`fast` / `standard` / `beta` / `tag` / `keyword`） | ✅ | ✅ | ✅ | 网页端（X 智能搜索） | — |
+| 按竞品反查合作达人（`competitor-research-*`） | ✅ | ✅ | ✅ | — | — |
+| 8 平台 0 积分免费社媒基础数据（`social-data`） | ✅（5 接口） | ✅（4 接口） | ✅（3 接口） | ✅（`x/user`、`x/tweets`） | ✅（各 3 接口） |
+| 相似达人推荐（`similar`） | ✅ | ✅ | ✅ | — | — |
+| 原生爬虫合辑 | 关键词 | 关键词、标签、BGM、关注、粉丝 | 关键词、标签、关注、粉丝、被标记、推荐列表 | — | — |
+| 标签裂变 & 后台全量抓取 | 关键词全量 | ✅ | ✅ | — | — |
+| 达人档案 & 近期库存作品（`kol` / `creator-recent-posts`） | ✅ | ✅ | ✅ | 基础 `kol` | — |
+| 受众画像 & 假粉分析 | ✅ | ✅ | ✅ *（假粉样本有限）* | — | — |
+| [超轻度受众分析](skills/easykol/references/lite-audience.md) | ✅ | ✅ | ✅ | — | — |
+| TikTok Shop & 视频挂车锚点核验 | — | ✅ | — | — | — |
+| 批量提邮箱 & 邮箱反查达人 | ✅ | ✅ | ✅ | — | — |
+| 视频 / 帖子数据查询（`video`） | ✅ | ✅ | ✅ | — | Facebook / Threads |
+| 已跟踪投放视频 & 历史趋势（`tracked-videos*`） | ✅ | ✅ | ✅ | — | — |
+| 项目收藏、Excel 导出、飞书回填、邮件建联 | ✅ | ✅ | ✅ | 网页端收藏 | — |
 
 各平台字段差异与核验边界详见 [`skills/easykol/references/platform-support.md`](skills/easykol/references/platform-support.md)。
 

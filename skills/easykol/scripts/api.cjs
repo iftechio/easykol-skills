@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.7.1";
+var CLI_VERSION = "0.8.0";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -3887,6 +3887,181 @@ var CREATOR_WORKFLOW_COMMANDS = [
   })
 ];
 
+// src/social-data.ts
+var import_node_fs8 = require("fs");
+var SOCIAL_DATA_ROUTES = [
+  // YouTube (5)
+  { path: "youtube/resolve", targetField: "idOrName" },
+  { path: "youtube/channel", targetField: "idOrName" },
+  { path: "youtube/channel-videos", targetField: "idOrName" },
+  { path: "youtube/video", targetField: "videoId" },
+  { path: "youtube/related", targetField: "videoId", limitField: "count", maxLimit: 20 },
+  // Instagram (3)
+  { path: "instagram/user", targetField: "username" },
+  { path: "instagram/posts", targetField: "username" },
+  { path: "instagram/post", targetField: "shortcode" },
+  // TikTok (4)
+  { path: "tiktok/resolve", targetField: "userId" },
+  { path: "tiktok/user", targetField: "uniqueId" },
+  { path: "tiktok/videos", targetField: "handle" },
+  { path: "tiktok/video", targetField: "url" },
+  // X / Twitter (2)
+  { path: "x/user", targetField: "username" },
+  { path: "x/tweets" },
+  // Threads (3)
+  { path: "threads/user", targetField: "username" },
+  { path: "threads/posts", targetField: "username" },
+  { path: "threads/post", targetField: "url" },
+  // Reddit (3)
+  { path: "reddit/user", targetField: "username" },
+  { path: "reddit/posts", targetField: "username", limitField: "limit", maxLimit: 12 },
+  { path: "reddit/post", targetField: "url" },
+  // Facebook (3)
+  { path: "facebook/page", targetField: "page" },
+  { path: "facebook/videos", targetField: "page", limitField: "limit", maxLimit: 12 },
+  { path: "facebook/post", targetField: "url" },
+  // LinkedIn (3)
+  { path: "linkedin/company", targetField: "companySlug" },
+  { path: "linkedin/profile", targetField: "username" },
+  { path: "linkedin/post", targetField: "url" }
+];
+var ROUTE_MAP = new Map(SOCIAL_DATA_ROUTES.map((route) => [route.path, route]));
+function normalizeEndpoint(raw) {
+  const cleaned = required(raw, "--endpoint").trim().replace(/^\/+/, "").replace(/^external\/v1\/(?:data|crawler)\//, "").replace(/\/+$/, "").toLowerCase();
+  const route = ROUTE_MAP.get(cleaned);
+  if (!route) {
+    fail(
+      EXIT.PARAMS,
+      `Unsupported --endpoint "${raw}". Use social-data-limits to see available paths, e.g. youtube/channel, instagram/user, tiktok/user, x/user, x/tweets, threads/user, reddit/posts, facebook/page, linkedin/company.`
+    );
+  }
+  return route;
+}
+function parseJsonObject(raw, flagName) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    fail(EXIT.PARAMS, `Invalid JSON in ${flagName}: ${error?.message || String(error)}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    fail(EXIT.PARAMS, `${flagName} must be a JSON object`);
+  }
+  return { ...parsed };
+}
+function parsePositiveInt(raw, flagName, min, max) {
+  if (raw === void 0) return void 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    fail(EXIT.PARAMS, `${flagName} must be an integer between ${min} and ${max}`);
+  }
+  return n;
+}
+var SOCIAL_DATA_COMMANDS = [
+  {
+    name: "social-data-limits",
+    summary: "Check 0-credit Social Data API QPS/QPM/daily limits and supported 8-platform endpoints",
+    billing: "free (0 AI credits)",
+    options: [],
+    async run() {
+      emit(await apiRequest({ path: "/data/limits", timeoutMs: 2e4 }));
+    }
+  },
+  {
+    name: "social-data",
+    summary: "Query public basic profiles, bio contacts, and recent works across 8 platforms (YouTube, TikTok, Instagram, X, Threads, Reddit, Facebook, LinkedIn)",
+    billing: "free (0 AI credits; subject to QPS/QPM/daily caps)",
+    options: [
+      { flags: "--endpoint <path>", description: "whitelisted route path, e.g. youtube/channel, x/user, x/tweets, threads/user, reddit/posts, facebook/page, linkedin/company (required)" },
+      { flags: "--target <value>", description: "primary handle, URL, channel ID, page, company slug, or shortcode for the selected endpoint" },
+      { flags: "--ids <list>", description: "comma-separated tweet IDs (1\u201310) for x/tweets" },
+      { flags: "--subreddit <name>", description: "subreddit name for reddit/posts (without r/)" },
+      { flags: "--sort <mode>", description: "sort order for reddit/posts, e.g. new, hot, top" },
+      { flags: "--code <code>", description: "post shortcode for threads/post when paired with --target username" },
+      { flags: "--limit <n>", description: "optional result cap (youtube/related 1\u201320; reddit/posts or facebook/videos 1\u201312)" },
+      { flags: "--body <json>", description: "raw JSON object payload (alternative to convenience flags)" },
+      { flags: "--body-file <path>", description: "JSON file path or - for stdin (alternative to --body)" },
+      { flags: "--timeout <seconds>", description: "request timeout in seconds, 1\u2013120 (default 30)" }
+    ],
+    async run(opts) {
+      const route = normalizeEndpoint(opts.endpoint);
+      if (opts.body !== void 0 && opts.bodyFile !== void 0) {
+        fail(EXIT.PARAMS, "Pass either --body or --body-file, not both");
+      }
+      let body2 = {};
+      if (opts.body !== void 0) {
+        body2 = parseJsonObject(String(opts.body), "--body");
+      } else if (opts.bodyFile !== void 0) {
+        const raw = opts.bodyFile === "-" ? await readStdin() : (0, import_node_fs8.readFileSync)(String(opts.bodyFile), "utf8");
+        body2 = parseJsonObject(raw, "--body-file");
+      }
+      if (opts.target !== void 0) {
+        const value = String(opts.target).trim();
+        if (!value) fail(EXIT.PARAMS, "--target cannot be empty");
+        if (!route.targetField) {
+          fail(EXIT.PARAMS, `Endpoint ${route.path} does not accept --target; use --ids or --body`);
+        }
+        if (route.path === "threads/post" && opts.code !== void 0) {
+          body2.username = value;
+        } else {
+          body2[route.targetField] = value;
+        }
+      }
+      if (opts.code !== void 0) {
+        if (route.path !== "threads/post") {
+          fail(EXIT.PARAMS, "--code is only valid for threads/post");
+        }
+        const code = String(opts.code).trim();
+        if (!code) fail(EXIT.PARAMS, "--code cannot be empty");
+        body2.code = code;
+      }
+      if (opts.ids !== void 0) {
+        if (route.path !== "x/tweets") {
+          fail(EXIT.PARAMS, "--ids is only valid for x/tweets");
+        }
+        const tweetIds = String(opts.ids).split(",").map((s) => s.trim()).filter(Boolean);
+        if (tweetIds.length < 1 || tweetIds.length > 10) {
+          fail(EXIT.PARAMS, "--ids must contain 1 to 10 comma-separated tweet IDs");
+        }
+        body2.tweetIds = tweetIds;
+      }
+      if (opts.subreddit !== void 0) {
+        if (route.path !== "reddit/posts") {
+          fail(EXIT.PARAMS, "--subreddit is only valid for reddit/posts");
+        }
+        const sub = String(opts.subreddit).trim().replace(/^r\//i, "");
+        if (!sub) fail(EXIT.PARAMS, "--subreddit cannot be empty");
+        body2.subreddit = sub;
+      }
+      if (opts.sort !== void 0) {
+        if (route.path !== "reddit/posts") {
+          fail(EXIT.PARAMS, "--sort is only valid for reddit/posts");
+        }
+        const sort = String(opts.sort).trim();
+        if (!sort) fail(EXIT.PARAMS, "--sort cannot be empty");
+        body2.sort = sort;
+      }
+      if (opts.limit !== void 0) {
+        if (!route.limitField || !route.maxLimit) {
+          fail(EXIT.PARAMS, `Endpoint ${route.path} does not support --limit`);
+        }
+        const limit = parsePositiveInt(opts.limit, "--limit", 1, route.maxLimit);
+        if (limit !== void 0) body2[route.limitField] = limit;
+      }
+      if (Object.keys(body2).length === 0) {
+        fail(EXIT.PARAMS, `Provide request inputs for ${route.path} via --target, --ids, --subreddit, --body, or --body-file`);
+      }
+      const timeoutSec = parsePositiveInt(opts.timeout, "--timeout", 1, 120) ?? 30;
+      emit(await apiRequest({
+        method: "POST",
+        path: `/data/${route.path}`,
+        body: body2,
+        timeoutMs: timeoutSec * 1e3
+      }));
+    }
+  }
+];
+
 // src/commands.ts
 function parseList(v) {
   if (!v) return void 0;
@@ -4071,15 +4246,24 @@ var API_COMMANDS = [
     billing: "0.1 AI credits per successful query; failed queries do not charge",
     options: [
       { flags: "--url <url>", description: "creator profile URL (required)" },
-      { flags: "--limit <n>", description: "maximum results, 1\u201360 (default 20)" }
+      { flags: "--limit <n>", description: "maximum results, 1\u201360 (default 20)" },
+      { flags: "--content-type <type>", description: "optional content filter: videos, shorts (YouTube), or reels (Instagram)" }
     ],
     async run(opts) {
       const url2 = required(opts.url, "--url");
       const limit = creatorLookupLimit(opts.limit);
+      let contentType;
+      if (opts.contentType !== void 0) {
+        const normalized = String(opts.contentType).trim().toLowerCase();
+        if (normalized !== "videos" && normalized !== "shorts" && normalized !== "reels") {
+          fail(EXIT.PARAMS, "--content-type must be one of videos|shorts|reels");
+        }
+        contentType = normalized;
+      }
       emit(await apiRequest({
         method: "POST",
         path: "/creators/recent-posts",
-        body: { url: url2, limit },
+        body: { url: url2, limit, ...contentType ? { contentType } : {} },
         timeoutMs: 45e3
       }));
     }
@@ -4433,7 +4617,8 @@ var API_COMMANDS = [
   ...DISCOVERY_COMMANDS,
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
-  ...CREATOR_WORKFLOW_COMMANDS
+  ...CREATOR_WORKFLOW_COMMANDS,
+  ...SOCIAL_DATA_COMMANDS
 ];
 function describe2(cmd) {
   return {

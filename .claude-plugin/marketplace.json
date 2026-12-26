@@ -5,14 +5,14 @@
     "url": "https://easykol.com/skills"
   },
   "metadata": {
-    "version": "0.7.1",
+    "version": "0.8.0",
     "pluginRoot": "./plugins",
-    "description": "EasyKOL KOL discovery, analysis, and outreach skill \u2014 supports YouTube / TikTok / Instagram"
+    "description": "EasyKOL creator marketing, discovery, analysis, 8-platform free social data API, and outreach skill"
   },
   "plugins": [
     {
       "name": "easykol",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "source": "./plugins/easykol"
     }
   ]

@@ -55,6 +55,7 @@ a refund is final only when settlement.pending=false.
 | `auth` | free | Saves API key and email |
 | `quota` | free | Shows remaining credits |
 | `budget-start` / `budget-status` / `budget-topup` / `budget-close` | free | Manages the user-approved server-enforced AI credit budget for the current task |
+| `social-data-limits` / `social-data` | free (0 AI credits) | 8-platform public basic social data (YouTube, Instagram, TikTok, X, Threads, Reddit, Facebook, LinkedIn); subject to QPS/QPM/daily caps, no budget lock required |
 | `schema` / `exit-codes` | free | API helper self-description |
 | `parse-v2` | free | Mode-specific preparation and task-point quote |
 | `more-words` | free | More keyword suggestions |

@@ -13,6 +13,10 @@ returned filter or evidence fields before describing a match as verified.
 ## Project favorites and Excel
 
 Use the signed-in account's personal API key. Project and status reads are free.
+Run all supported project reads, writes, shares, and exports through `api.cjs`
+instead of scraping the web app. Whenever a command returns a clickable web or
+share URL, include it in your reply so the user can open it in one hop for
+visual inspection.
 The API favorites lists, shares and Excel exports cover YouTube, TikTok and
 Instagram. Use the [X Smart Search page](search-workflow.md#x-twitter-creator-search)
 to save X creators to a project.

@@ -4,6 +4,21 @@ The production API host is `https://app.easykol.com`. All examples require the
 account's API key and bound email. Paths without a version prefix below use
 `/external/v1`.
 
+## 8-platform 0-credit Social Data API
+
+Query live public basic profiles, bio contacts/links, and bounded recent works
+at **0 AI credits** across 8 platforms (**YouTube, Instagram, TikTok, X/Twitter,
+Threads, Reddit, Facebook, LinkedIn**). Subject to per-account QPS, QPM, and
+daily caps; requires a valid API key and bound email, with no `budget-start`
+needed.
+
+| Method and full path | Purpose | Billing |
+|---|---|---|
+| `GET /external/v1/data/limits` | Return active account QPS/QPM/daily caps and the enabled 26-route whitelist (`social-data-limits`). | Free (0 AI credits) |
+| `POST /external/v1/data/{platform}/{action}` | Read public basic profiles, bio contacts, or bounded recent works across YouTube (5), Instagram (3), TikTok (4), X (`x/user`, `x/tweets`), Threads (3), Reddit (3), Facebook (3), and LinkedIn (3) (`social-data --endpoint <path>`). | Free (0 AI credits) |
+
+See [8-platform 0-credit Social Data API](../skills/easykol/references/social-data.md).
+
 ## Competitor research (按竞品)
 
 Reverse-search TikTok, Instagram, and/or YouTube works mentioning or collaborating

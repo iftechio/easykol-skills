@@ -15,8 +15,14 @@ them to EasyKOL's profile summary when using them.
 This is the first thing to run when the user pastes a creator URL or asks "what can
 you tell me about this creator?"
 
-For a known X (Twitter) creator, pass the full profile URL for basic profile
-lookup. Report the fields returned for that profile. Use the [X website
+For a known X (Twitter) creator, pass the full profile URL to `kol` for basic
+profile lookup, or use the **0-credit** [Social Data API](social-data.md)
+(`social-data --endpoint x/user --target <handle>` and `social-data --endpoint
+x/tweets --ids <id1,id2>`) for live public profile stats, bio links/contacts,
+and up to 10 tweet IDs. Public basic profiles and recent works on **Threads,
+Reddit, Facebook, and LinkedIn** (as well as YouTube, Instagram, and TikTok)
+are also available at 0 AI credits via `social-data`. Report the fields
+returned and preserve missing fields as unknown. Use the [X website
 workflow](search-workflow.md#x-twitter-creator-search) for X discovery and
 post-view filters.
 
@@ -73,13 +79,17 @@ filter, unless the API explicitly supports that filter.
 
 Use `creator-recent-posts --url <profile-url>` to read the stored recent works for
 one YouTube, TikTok, or Instagram creator. The default is 20 items, with up to 60
-via `--limit`. A successful query costs 0.1 AI credits, including an empty result
-for a profile found in inventory. Failed queries do not charge. Report the actual
-charge from `billing.chargedPoints`. Show the available publication dates and the
-profile snapshot update time separately. Keep missing metrics unknown and
-identify YouTube Shorts separately from videos. An empty sample or a profile
-missing in inventory does not establish inactivity. Use [creator lookup](creator-lookup.md)
-for URL formats and response details.
+via `--limit`, and an optional `--content-type videos|shorts|reels` filter when
+you only want YouTube long-form videos, YouTube Shorts, or Instagram Reels. A
+successful query costs 0.1 AI credits, including an empty result for a profile
+found in inventory. Failed queries do not charge. Report the actual charge from
+`billing.chargedPoints`. Show the available publication dates and the profile
+snapshot update time separately. Keep missing metrics unknown and identify
+YouTube Shorts separately from videos. An empty sample or a profile missing in
+inventory does not establish inactivity. When a quick live sample of up to 12
+public posts is enough (or when querying Threads, Reddit, Facebook, or LinkedIn
+company posts), consider the 0-credit [Social Data API](social-data.md). Use
+[creator lookup](creator-lookup.md) for URL formats and response details.
 
 ## Contact lookup
 

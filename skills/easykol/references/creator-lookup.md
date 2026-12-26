@@ -13,12 +13,16 @@ profile URL instead.
 
 - `items` contains stored posts ordered by known publication date, with unknown
   dates last. `profileUpdatedAt` is the stored profile record's update time.
+- Pass optional `--content-type videos|shorts|reels` when the user specifically
+  wants YouTube long-form videos, YouTube Shorts, or Instagram Reels only.
 - Each item has a platform post ID, content type, post link when available,
   title or caption, publication date, and available views, likes and comments.
   A missing field is `null`; zero is retained when provided by the inventory.
 - The result is a bounded inventory sample. `truncated` means there were more
   usable stored rows than the requested limit. This call creates no tracking
-  records or refresh jobs.
+  records or refresh jobs. For a 0-credit live public sample (up to 12 works
+  across YouTube, Instagram, TikTok, Threads, Reddit, Facebook, or LinkedIn
+  companies, plus X profile/tweets), see [Social Data API](social-data.md).
 - Each successful query costs 0.1 AI credits, regardless of the limit or number
   of posts returned. An empty result for a stored profile counts as successful.
   Invalid input, a missing profile, or a failed read does not charge.

@@ -149,11 +149,23 @@ Before `email-send --body-file ... --confirm-send`, verify the actual recipient,
 sender, subject, content, CC/BCC and automatic follow-up sequence. Use the
 verified addresses in `email` and `usingEmail` so delivery uses the addresses
 the user authorized. Fields also include templateId or followUpTemplateId,
-kolId, projectId, subject, content, replyToEmailRecordId. Include a new `requestId`
+kolId, projectId, subject, content, replyToEmailRecordId. When sending to a
+creator surfaced from search or favorites, carry the verified `kolId` (and
+`projectId` when scoped to a project) rather than sending an unlinked email-only
+payload; for an email-only recipient or an address associated with multiple
+creators, confirm the intended creator and address with the user before sending.
+Include a new `requestId`
 for each newly authorized send. Choose `draftId`, custom `subject` and `content`,
 or a saved template as the source. An approved `draftId` sends the saved draft
 without text overrides. Supplying a project and creator can also mark that
 creator as liked, matching web sending; include this effect in the review.
+
+When the user wants to visually inspect delivery status, replies, or batch
+plans in a browser, jump directly in one hop to
+[Send Details](https://app.easykol.com/email/sendDetails),
+[Inbox](https://app.easykol.com/email/inbox), or
+[Batch Send](https://app.easykol.com/email/batchSend) instead of navigating
+through menus or scraping the app.
 
 Never retry sending automatically: a network error may occur after delivery. Check
 `email-request-status` with the original ID and mailbox/web records, and report

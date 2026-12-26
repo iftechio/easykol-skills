@@ -31,7 +31,7 @@ profile URL instead.
 
 The operation normalizes the input by trimming it and ignoring case. Prefer
 `--email-stdin` when the address should stay out of shell arguments. It searches
-the current saved contact email in the YouTube, TikTok, and Instagram inventory.
+the current saved contact email in the YouTube, TikTok, Instagram, and X (Twitter) inventory.
 Each result contains the EasyKOL creator ID, platform, username, nickname, profile
 URL, and follower count when available. Explain that an inventory match cannot
 establish inbox ownership or delivery. Do not contact or refresh the matches as

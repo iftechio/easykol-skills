@@ -57,7 +57,8 @@ a refund is final only when settlement.pending=false.
 | `budget-start` / `budget-status` / `budget-topup` / `budget-close` | free | Manages the user-approved server-enforced AI credit budget for the current task |
 | `social-data-limits` / `social-data` | free (0 AI credits) | 8-platform public basic social data (YouTube, Instagram, TikTok, X, Threads, Reddit, Facebook, LinkedIn); subject to QPS/QPM/daily caps, no budget lock required |
 | `x-search-pricing` / `x-search-result` / `x-search-history` / `x-search-project-status` / `x-search-favorite` | free (0 AI credits) | Check X/Reddit pricing, read saved results/history, or save X search creators into an owned project |
-| `x-search` | Live quote from `x-search-pricing` | X (Twitter) or Reddit creator search with idempotent `requestId` (free trial slots apply when eligible) |
+| `x-search` | Live quote from `x-search-pricing` | X (Twitter) (`1.0` credit; `0.5` under low-result threshold; `0` on empty) or Reddit (`2.0` credits) creator search with idempotent `requestId` (free trial slots apply when eligible) |
+| `x-search-reddit-page` / `x-search-reddit-export` | **1.0 AI credit** per new page or export | Paginate (`--page >= 2`) or export CSV (`--output <file.csv>`) for a saved Reddit creator search (`--search-id`); replays with the same identity are free |
 | `email-inbox-*` / `email-draft-*` / `email-attachment-*` / `email-batch-*` / `email-plans-*` / `email-stages-*` / `email-conversation-stage-set` | free (0 AI credits) | Mailbox inbox reads/sync, draft CRUD, attachments, bulk send/cancel (subject to mailbox daily sending limits), and conversation stages |
 | `schema` / `exit-codes` | free | API helper self-description |
 | `parse-v2` | free | Mode-specific preparation and task-point quote |
@@ -79,8 +80,8 @@ a refund is final only when settlement.pending=false.
 | `creators-by-email` | 0.1 AI credits per returned creator | Zero matches are free. Default `--limit 20` caps at 2 points (max `--limit 60` caps at 6 points). |
 | `video` | 0.1 AI credits per 5 successful video data queries | 50 successful queries total 1 AI credit. Web video refresh and AI content analysis have separate billing. |
 | `tracked-videos` / `tracked-video-trends` | free (0 AI credits) | Read already-tracked campaign placement videos and historical trend snapshots. |
-| `similar` | **1 AI credit per call** | Same rate regardless of returned result count |
-| `emails` | **0.1 AI credits per 5 URLs** | Rounded up. 1 URL costs 0.1 AI credits and 6 URLs cost 0.2 AI credits. |
+| `similar` | **1 AI credit per call** | Same rate regardless of returned result count; `similar-result --task-id <id>` reads/resumes for free |
+| `emails` | **0.1 AI credits per 5 URLs** | Rounded up (`1` URL = `0.1`, `6` URLs = `0.2`); `emails-result --task-id <id>` reads/resumes for free |
 | `lite-audience-preview` / `lite-audience-list` / `lite-audience-get` / `lite-audience-export` | free (0 AI credits) | Preview & quote up to 100 mixed YT/TT/IG profiles, read batch results, or export Excel ([Lite Audience](lite-audience.md)). |
 | `lite-audience-submit` | **0.1 AI credits per successful uncached creator** | Verify live pricing via `lite-audience-preview` first. Ten successful uncached creators cost 1 credit; cache hits and failed items are free. |
 | `video-comments-precheck` / `video-comments-get` / `video-comments-latest` / `video-comments-export` | free (0 AI credits) | Pre-check comment scraping price, poll task status, read latest completed report, or download comments Excel. |

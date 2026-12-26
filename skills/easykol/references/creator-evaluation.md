@@ -137,8 +137,9 @@ node "{baseDir}/scripts/api.cjs" emails --ins-urls <url1,url2,...>
 Flags can be combined for mixed-platform batches. The charge is 0.1 AI credits
 per 5 URLs, rounded up.
 
-The command returns a `downloadUrl` for an Excel file. Tell the user the file is ready
-and share the URL.
+The command returns a `downloadUrl` for an Excel file (or pass `--submit-only` /
+resume a timed-out batch for free via `emails-result --task-id <id>`). Tell the
+user the file is ready and share the URL.
 
 ---
 

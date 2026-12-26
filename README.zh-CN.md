@@ -49,7 +49,7 @@
 
 - **Agent-First 交互**：用户只需用自然语言提需求，Agent 自动调用内置脚本（或在需要时操作已登录的网页端工作流），用直白结果汇报，绝不倾倒原始 JSON 或泄露凭据。
 - **渐进式披露（Progressive Disclosure）**：精简的 [`SKILL.md`](skills/easykol/SKILL.md) 负责路由与核心规范，按需加载 [`skills/easykol/references/`](skills/easykol/references/) 下的专题文档，既节省上下文窗口，又保证计费、分页和安全边界准确无误。
-- **接口自描述**：内置脚本 `api.cjs` 提供 `schema --all`、`schema <cmd>`、`exit-codes` 和 `doctor`，Agent 始终查询真实参数定义，不靠猜参数。
+- **接口自描述**：内置脚本 `api.cjs` 提供 `schema --compact [--filter <词>]`、`schema --all`、`schema <cmd>`、`exit-codes` 和 `doctor`（参数写错时自动返回合法参数提示），Agent 始终查询真实参数定义，不靠猜参数。
 - **零外部依赖**：仅需 Node.js 18.3+，无需全局安装 CLI、无需登录 npm，也不依赖额外的 `node_modules`。
 
 ---
@@ -69,7 +69,7 @@
 | `keyword` | 指定精确关键词召回 | 按明确关键词检索，不改写（支持 `historical` / `realtime`） | 40 / 30 |
 
 - **精细化筛选**：支持平台、地区（含排除地区 `--excluded-regions`）、语言、粉丝区间、均播/中位数播放或点赞、近期活跃天数、内容分类（一级/二级类目）、内容风格与场景标签、出镜/不出镜（`--faceless`）、配音与人设属性（`--voice-over`、`--is-couple`、`--has-kids`、`--has-pets`、`--is-vertical`、`--is-lifestyle-mix`）、有联系方式、TikTok Shop 橱窗、TikTok 视频挂车锚点（`--has-video-cart`）、Instagram 亚马逊联盟标识及排除词。
-- **X (Twitter) 与 Reddit 搜达人 API**：通过 `x-search-pricing`、`x-search`、`x-search-result`、`x-search-history`、`x-search-project-status`、`x-search-favorite` 直接检索 X / Reddit 达人并收藏到项目（详见 [X 搜达人 API 文档](skills/easykol/references/x-search.md)），支持 `favorites-list --platform TWITTER`。
+- **X (Twitter) 与 Reddit 搜达人 API**：通过 `x-search-pricing`、`x-search`、`x-search-result`、`x-search-reddit-page`、`x-search-reddit-export`、`x-search-history`、`x-search-project-status`、`x-search-favorite` 直接检索 X / Reddit 达人、翻页导出并收藏到项目（详见 [X 搜达人 API 文档](skills/easykol/references/x-search.md)），支持 `favorites-list --platform TWITTER`。
 - **Hosted Remote MCP Server（OAuth 2.1）**：支持在 Claude、Cursor、Codex、VS Code 等客户端零安装直连 **`https://app.easykol.com/mcp`**（暴露 85 个带安全 `annotations` 的工具与 4 个 0 积分 MCP `resources`，支持 JSON-RPC 2.0 批量请求、RFC 9728/8414/7591/7009 自动发现 + PKCE `S256` 一键授权或 API Key，并内置 `.mcp.json`、`.cursor-plugin/`、`.codex-plugin/` 与 `.claude-plugin/` 多端清单，详见 [Remote MCP 接入文档](skills/easykol/references/mcp-server.md)）。
 - **爆款异常值识别、批量轻度受众与全链路运营 API**：`creator-recent-posts` 支持返回 `medianViewBaseline` 与单帖爆款倍数 `outlierMultiple`（支持 `--compact` 省 Token 与 `--min-outlier 2.5` 只看爆款），支持 0.1 积分/人的 100 人跨平台批量超轻度受众初筛（`lite-audience-*`）、视频评论痛点挖掘与 TikTok 评论者国家分布（`video-comments-*`、`tiktok-comment-country*`）、账号/团队去重黑名单（`exclude-list-*`）、UTM 转化追踪短链（`short-link*`）、品牌舆情报告读取（`brand-monitor*`）及 TikTok Shop 热销商品/带货视频榜（`tiktok-shop-hot-*`）。
 - **同一需求跨轮去重与自动补人**：自动维护 `searchRoundId`，同一需求换关键词、标签、模式或补充方向时自动排除已交付账号；配合 `--target` 与 `--max-batches` 先免费读完已有分页，人数不足时按预算逐批补足，绝不放宽硬条件。
@@ -267,7 +267,7 @@ EasyKOL Skills 直接使用你的 EasyKOL 会员额度，与网页版口径保�
 
 | 类型 | 计费标准 | 对应操作 |
 |------|----------|----------|
-| **免费操作** | **0 积分** | `doctor`、`auth`、`quota`、`schema`、`exit-codes`、`parse-v2`（搜索准备与报价）、`task`（读已保存分页）、`search-export`、`favorites-*`（收藏夹/分享/导出）、`tracked-videos`、`tracked-video-trends`、爬虫报价/状态/分页读取、`audience-result`、`fake-followers-result`、30 天内有效缓存复用 |
+| **免费操作** | **0 积分** | `doctor`、`auth`、`quota`、`budget-*`、`schema`、`exit-codes`、`social-data*`（8 平台公开数据）、`parse-v2`（搜索准备与报价）、`task`（读已保存分页）、`search-export`、`favorites-*`（收藏夹/分享/导出）、`tracked-videos*`、爬虫/按竞品/评论/轻度受众的报价/状态/读取/导出、`similar-result`、`emails-result`、`audience-result`、`fake-followers-result`、`short-link*`、`brand-monitor*`、`tiktok-shop-hot-*`、收件箱/草稿/群发/阶段管理、30 天内有效缓存复用 |
 | **搜索与爬虫** | **按服务端实时报价** | `search-v2`、`search-next`、`source-discovery-submit`、`hashtag-discovery-submit`、`full-discovery-submit`（0 结果搜索批次在结算时自动退回） |
 | **达人与视频查询** | **0.1 AI 积分** | `kol`（每 5 次成功调用）、`video`（每 5 次成功调用）、`emails`（每 5 个 URL，向上取整）、`creator-recent-posts`（每次查询）、`tiktok-cart`（每次查询）、`creators-by-email`（每返回 1 个达人；0 匹配免费） |
 | **受众与相似达人** | **1 – 6 AI 积分** | `similar`（**1**）、`fake-followers`（**2**）、`audience`（1× / 2× / 6× 分别对应 **1 / 2 / 6**，默认 2×） |

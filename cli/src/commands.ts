@@ -119,6 +119,7 @@ async function pollTask(
   intervalMs = 3000,
   timeoutMs = 120_000,
   requestTimeoutMs?: number,
+  resumeCommand?: string,
 ): Promise<any> {
   const base = currentApiBase()
   const deadline = Date.now() + timeoutMs
@@ -139,7 +140,8 @@ async function pollTask(
     }
     await new Promise((res) => setTimeout(res, intervalMs))
   }
-  fail(EXIT.GENERIC, `Task timed out after ${timeoutMs / 1000}s`)
+  const suffix = resumeCommand ? `; resume for free with ${resumeCommand}` : ''
+  fail(EXIT.GENERIC, `Task timed out after ${timeoutMs / 1000}s${suffix}`)
 }
 
 // ---------- commands ----------
@@ -218,6 +220,7 @@ export const API_COMMANDS: CommandDef[] = [
       { flags: '--max-avg-likes <n>', description: 'max avg likes (IG only)' },
       { flags: '--has-video-cart', description: 'requires a TikTok seed and stored post-level product anchor evidence' },
       { flags: '--dedup-days <n>', description: 'skip creators seen in past N days (default 3, 0 = off)' },
+      { flags: '--submit-only', description: 'return taskId and current status immediately without polling' },
       { flags: '--timeout <s>', description: 'poll timeout in seconds (default 120)' },
     ],
     async run(opts) {
@@ -237,10 +240,37 @@ export const API_COMMANDS: CommandDef[] = [
         minAverageLikeCount: num(opts.minAvgLikes),
         maxAverageLikeCount: num(opts.maxAvgLikes),
       }
-      const task = await apiRequest<{ taskId: string }>({ method: 'POST', path: '/similar', body })
+      const task = await apiRequest<{ taskId: string; status?: string; result?: unknown }>({
+        method: 'POST',
+        path: '/similar',
+        body,
+      })
+      if (opts.submitOnly) {
+        emit(task)
+        return
+      }
+      if (task.status === 'COMPLETED') {
+        emit(task.result ?? task)
+        return
+      }
+      const resumeCmd = `similar-result --task-id ${task.taskId}`
+      process.stderr.write(`Similar search task ${task.taskId}; resume with ${resumeCmd}\n`)
       const timeoutMs = (num(opts.timeout) ?? 120) * 1000
-      const done = await pollTask(`/similar/${task.taskId}`, 3000, timeoutMs)
+      const done = await pollTask(`/similar/${task.taskId}`, 3000, timeoutMs, undefined, resumeCmd)
       emit(done.result ?? done)
+    },
+  },
+  {
+    name: 'similar-result',
+    summary: 'Read the status and result of an existing lookalike (similar) task for free',
+    billing: 'free (0 AI credits)',
+    options: [
+      { flags: '--task-id <id>', description: 'taskId returned by similar (required)' },
+    ],
+    async run(opts) {
+      const taskId = required<string>(opts.taskId, '--task-id')
+      if (!/^[a-zA-Z0-9_-]+$/.test(taskId)) fail(EXIT.PARAMS, 'Invalid --task-id')
+      emit(await apiRequest({ path: `/similar/${taskId}`, timeoutMs: 15_000 }))
     },
   },
   {
@@ -352,6 +382,7 @@ export const API_COMMANDS: CommandDef[] = [
       { flags: '--tt-urls <list>', description: 'comma-separated TikTok profile URLs' },
       { flags: '--yt-urls <list>', description: 'comma-separated YouTube profile URLs' },
       { flags: '--ins-urls <list>', description: 'comma-separated Instagram profile URLs' },
+      { flags: '--submit-only', description: 'return taskId and current status immediately without polling' },
       { flags: '--timeout <s>', description: 'poll timeout in seconds (default 180)' },
     ],
     async run(opts) {
@@ -361,16 +392,35 @@ export const API_COMMANDS: CommandDef[] = [
       if (!ttUrls.length && !ytbUrls.length && !insUrls.length) {
         fail(EXIT.PARAMS, 'At least one of --tt-urls / --yt-urls / --ins-urls is required')
       }
-      const task = await apiRequest<{ id: string; taskId?: string }>({
+      const task = await apiRequest<{ id?: string; taskId?: string; status?: string }>({
         method: 'POST',
         path: '/kol-emails',
         body: { ttUrls, ytbUrls, insUrls },
       })
       const taskId = task.taskId ?? task.id
       required(taskId, 'taskId from response')
+      if (opts.submitOnly || task.status === 'COMPLETED') {
+        emit({ ...task, taskId })
+        return
+      }
+      const resumeCmd = `emails-result --task-id ${taskId}`
+      process.stderr.write(`Bulk email extraction task ${taskId}; resume with ${resumeCmd}\n`)
       const timeoutMs = (num(opts.timeout) ?? 180) * 1000
-      const done = await pollTask(`/kol-emails/${taskId}`, 4000, timeoutMs)
+      const done = await pollTask(`/kol-emails/${taskId}`, 4000, timeoutMs, undefined, resumeCmd)
       emit(done)
+    },
+  },
+  {
+    name: 'emails-result',
+    summary: 'Read the status and Excel downloadUrl of an existing bulk email extraction task for free',
+    billing: 'free (0 AI credits)',
+    options: [
+      { flags: '--task-id <id>', description: 'taskId returned by emails (required)' },
+    ],
+    async run(opts) {
+      const taskId = required<string>(opts.taskId, '--task-id')
+      if (!/^[a-zA-Z0-9_-]+$/.test(taskId)) fail(EXIT.PARAMS, 'Invalid --task-id')
+      emit(await apiRequest({ path: `/kol-emails/${taskId}`, timeoutMs: 15_000 }))
     },
   },
   {

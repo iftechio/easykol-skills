@@ -230,6 +230,8 @@ backend/version mismatch. Profile, video, emails, similar and audience commands 
 
 Use `node "{baseDir}/scripts/api.cjs" similar --url <profile-url>` when the user wants creators similar to a
 specific channel. This is async and takes ~30s; tell the user you are searching.
+If polling times out (or `--submit-only` was passed), resume for free via
+`similar-result --task-id <id>` rather than starting a second paid search.
 
 Use [the similar-search filter list](search-filters.md#similar-filters)
 for follower, region, language and performance ranges. `--dedup-days` defaults

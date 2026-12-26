@@ -41,6 +41,8 @@ See [Hosted Remote MCP Server](../skills/easykol/references/mcp-server.md).
 | `GET /external/v1/x-search/pricing` | Query live AI credit pricing and remaining free-trial allowance (`x-search-pricing`). | Free |
 | `POST /external/v1/x-search/search` | Run semantic Smart or Keyword X/Reddit search with canonical filters (`accountCountries`, `languages`, `minFollowers`, `maxFollowers`, `minViews`, `maxViews`, `viewMetric`, `hasEmail`, `verifiedOnly`, `publicOnly`, `days`, `limit`) and idempotent `requestId` (`x-search`). | Quoted AI credits |
 | `POST /external/v1/x-search/search/result` | Read a saved search result by original `requestId` (`x-search-result`). | Free |
+| `POST /external/v1/x-search/reddit/page` | Load an additional page (`pageNumber >= 2`) from `redditPage.searchId` (`x-search-reddit-page`). | 1.0 AI credit (replays free) |
+| `POST /external/v1/x-search/reddit/export` | Export all matching creators of a saved Reddit search as CSV (`x-search-reddit-export`). | 1.0 AI credit (replays free) |
 | `GET /external/v1/x-search/history` & `GET /external/v1/x-search/history/:requestId` | List recent searches or read one saved search detail (`x-search-history`). | Free |
 | `POST /external/v1/x-search/project-status` | Check project favorite status for creators from authorized X searches (`x-search-project-status`). | Free |
 | `POST /external/v1/x-search/project-favorite` | Save or update X creators in an owned EasyKOL favorites project (`x-search-favorite`). | Free |

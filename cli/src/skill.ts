@@ -35,17 +35,84 @@ const commands: CommandDef[] = [
     : command),
 ]
 
+function describeCompact(cmd: CommandDef) {
+  return { name: cmd.name, billing: cmd.billing, summary: cmd.summary }
+}
+
+function suggestCommands(input: string): string[] {
+  const needle = input.toLowerCase().trim()
+  if (!needle) return []
+  const parts = needle.split(/[-_]+/).filter((p) => p.length >= 2)
+  const scored = commands
+    .map((c) => {
+      const name = c.name.toLowerCase()
+      let score = 0
+      if (name.includes(needle) || needle.includes(name)) score += 5
+      for (const part of parts) {
+        if (name.includes(part)) score += 2
+        else if (c.summary.toLowerCase().includes(part)) score += 1
+      }
+      return { name: c.name, score }
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+  return scored.slice(0, 5).map((item) => item.name)
+}
+
 async function main() {
   const [name, ...args] = process.argv.slice(2)
   if (name === '--version') return void process.stdout.write(`${CLI_VERSION}\n`)
   if (!name || name === '--help' || name === 'schema') {
-    const found = args[0] && args[0] !== '--all' ? commands.find((c) => c.name === args[0]) : undefined
-    if (args[0] && args[0] !== '--all' && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`)
-    return emit(found ? describe(found) : { commands: commands.map(describe) })
+    let schemaTarget: string | undefined
+    let compact = false
+    let filterTerm: string | undefined
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]
+      if (arg === '--all') continue
+      if (arg === '--compact') {
+        compact = true
+        continue
+      }
+      if (arg === '--filter') {
+        filterTerm = requiredFlagValue(args[++i], '--filter')
+        continue
+      }
+      if (arg.startsWith('--filter=')) {
+        filterTerm = requiredFlagValue(arg.slice('--filter='.length), '--filter')
+        continue
+      }
+      if (arg.startsWith('--')) {
+        fail(EXIT.PARAMS, `Unknown schema option: ${arg}. Valid options: --all, --compact, --filter <keyword>`)
+      }
+      if (!schemaTarget) schemaTarget = arg
+      else fail(EXIT.PARAMS, `Unexpected extra argument: ${arg}`)
+    }
+    if (schemaTarget) {
+      const found = commands.find((c) => c.name === schemaTarget)
+      if (!found) {
+        const hints = suggestCommands(schemaTarget)
+        const suffix = hints.length ? `; closest commands: ${hints.join(', ')}` : ''
+        fail(EXIT.PARAMS, `Unknown operation: ${schemaTarget}${suffix}`)
+      }
+      return emit(compact ? describeCompact(found) : describe(found))
+    }
+    const needle = filterTerm?.toLowerCase()
+    const list = needle
+      ? commands.filter(
+          (c) =>
+            c.name.toLowerCase().includes(needle) ||
+            c.summary.toLowerCase().includes(needle),
+        )
+      : commands
+    return emit({ commands: list.map(compact ? describeCompact : describe) })
   }
   if (name === 'exit-codes') return emit(EXIT)
   const command = commands.find((c) => c.name === name)
-  if (!command) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`)
+  if (!command) {
+    const hints = suggestCommands(name)
+    const suffix = hints.length ? `; closest commands: ${hints.join(', ')}` : ''
+    fail(EXIT.PARAMS, `Unknown operation: ${name}${suffix}; use schema --compact or schema --all`)
+  }
   if (args.includes('--help')) return emit(describe(command))
   const options: NonNullable<ParseArgsConfig['options']> = {}
   for (const option of command.options) {
@@ -54,14 +121,24 @@ async function main() {
     options[match[1]] = { type: match[2] ? 'string' : 'boolean' }
   }
   let values
-  try { values = parseArgs({ args, options, strict: true, allowPositionals: false }).values }
-  catch (error: any) { fail(EXIT.PARAMS, error.message) }
+  try {
+    values = parseArgs({ args, options, strict: true, allowPositionals: false }).values
+  } catch (error: any) {
+    const validFlags = command.options.map((o) => o.flags).join(', ') || '(no options)'
+    fail(EXIT.PARAMS, `${error.message}. Valid options for ${command.name}: ${validFlags}`)
+  }
   const opts: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(values)) {
     const positive = key.startsWith('no-') ? key.slice(3) : key
     opts[positive.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())] = key.startsWith('no-') ? !value : value
   }
   await command.run(opts)
+}
+
+function requiredFlagValue(val: string | undefined, flag: string): string {
+  const trimmed = val?.trim()
+  if (!trimmed) fail(EXIT.PARAMS, `Missing required value for ${flag}`)
+  return trimmed
 }
 
 main().catch((error: any) => fail(EXIT.GENERIC, error?.message || String(error)))

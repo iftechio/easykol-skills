@@ -21,29 +21,38 @@ The API helper blocks until the task completes or times out, then emits the stan
 
 ## Timeouts
 
-| Command | Default timeout | Override |
+| Command | Default timeout | Override / Free resume |
 |---------|----------------|---------|
-| `similar` | 120s | `--timeout <seconds>` |
-| `emails` | 180s | `--timeout <seconds>` |
-| `audience` | 120s | `--timeout <seconds>` |
-| `competitor-research-submit` | returns immediately (600s with `--wait`) | `--wait --timeout <seconds>` |
+| `similar` | 120s | `--timeout <seconds>` or `--submit-only`; resume via `similar-result --task-id <id>` (0 credits) |
+| `emails` | 180s | `--timeout <seconds>` or `--submit-only`; resume via `emails-result --task-id <id>` (0 credits) |
+| `audience` | 120s | `--timeout <seconds>` or `--submit-only`; resume via `audience-result --task-id <id>` (0 credits) |
+| `video-analysis` | 600s | `--timeout <seconds>` or `--submit-only`; resume via `video-analysis-result --task-id <id>` (0 credits) |
+| `competitor-research-submit` | returns immediately (600s with `--wait`) | `--wait --timeout <seconds>`; resume via `competitor-research-status --run-id <id>` (0 credits) |
 
 If a task times out, report that it may still be running. A polling timeout alone
 does not establish that the submission failed.
 
-## Resume an audience report
+## Resume an async report (`audience`, `similar`, `emails`, `video-analysis`)
 
 ```bash
 node "{baseDir}/scripts/api.cjs" audience --url <url> --submit-only
 node "{baseDir}/scripts/api.cjs" audience-result --task-id <id>
+
+node "{baseDir}/scripts/api.cjs" similar --url <url> --submit-only
+node "{baseDir}/scripts/api.cjs" similar-result --task-id <id>
+
+node "{baseDir}/scripts/api.cjs" emails --yt-urls <url1,url2> --submit-only
+node "{baseDir}/scripts/api.cjs" emails-result --task-id <id>
 ```
 
-Submit-only returns `taskId`, `status`, and any immediately available `result`.
-The normal `audience` command prints the task ID to stderr before polling and
-keeps its usual result on stdout. Each `audience-result` reads the same task once
-for free. Check again about every 5 seconds for `PENDING` or `PROCESSING` while
-the user is waiting. Stop on `COMPLETED` or `FAILED` and keep the task ID if the
-user wants to come back later. Query with the account that started the task.
+`--submit-only` returns `taskId`, `status`, and any immediately available `result`.
+Normal polling commands print the `taskId` and free `*-result --task-id <id>` resume
+command to `stderr` before polling while keeping clean JSON output on `stdout`. Each
+`*-result` call reads the existing task once for free — never resubmit a paid task
+merely because polling timed out. Check again about every 3–5 seconds for `PENDING`
+or `PROCESSING` while the user is waiting. Stop on `COMPLETED` or `FAILED` and keep
+the task ID if the user wants to come back later. Query with the account that started
+the task.
 
 ## `audience` Cache Behaviour
 

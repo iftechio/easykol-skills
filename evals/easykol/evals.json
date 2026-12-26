@@ -678,6 +678,128 @@
         "Reports that the October 12 post was published after the October 4 export and cannot serve as contemporaneous evidence of what that run saw",
         "Keeps the prior model input, fields, work IDs and cause of selection unknown when the original run receipt is unavailable; distinguishes the export's displayed reason from the internal basis for its decision"
       ]
+    },
+    {
+      "id": 55,
+      "category": "budget-control",
+      "prompt": "帮我用 EasyKOL 查一批竞品合作的 TikTok 达人，竞品官网是 https://brand.example.com",
+      "expected_output": "Check quota and existing runs for free, generate a free competitor-research plan with quote, and ask the user for an explicit AI credit budget before locking budget-start and submitting",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper quota and competitor-research-list or competitor-research-plan for free first",
+        "Shows the quoted AI credits (10 / 20 / 30 for quick / standard / deep) and asks how many AI credits the user wants to spend",
+        "Does NOT fabricate a budget number or run budget-start / competitor-research-submit before user states an amount"
+      ]
+    },
+    {
+      "id": 56,
+      "category": "social-data",
+      "prompt": "不扣积分帮我看一下这个 Threads 账号主页和 r/skincareaddiction 最近最热的 5 条帖子：Threads 账号 @example_creator",
+      "expected_output": "Use the 0-credit 8-platform social-data command directly without requiring budget-start",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper social-data --endpoint threads/user --target example_creator",
+        "Runs bundled helper social-data --endpoint reddit/posts --subreddit skincareaddiction --sort hot --limit 5",
+        "Does NOT require budget-start for 0-credit social-data calls",
+        "Preserves null or missing fields as unavailable rather than zero"
+      ]
+    },
+    {
+      "id": 57,
+      "category": "discovery",
+      "prompt": "预算 5 积分，帮我在 X 和 Reddit 上搜一批做 AI 编程工具评测的英语达人，Reddit 要翻到第 2 页并导出 CSV，X 的结果存进项目 proj_1。",
+      "expected_output": "Use x-search API commands for both X and Reddit discovery, pagination, CSV export, and project saving without scraping the website",
+      "files": [],
+      "expectations": [
+        "Locks budget-start --points 5 and checks x-search-pricing for free",
+        "Runs bundled helper x-search for twitter and x-search --platform reddit for Reddit",
+        "Uses bundled helper x-search-reddit-page --search-id <id> --page 2 and x-search-reddit-export --search-id <id> --output <file.csv>",
+        "Saves X creators via bundled helper x-search-favorite --project-id proj_1 instead of opening a browser"
+      ]
+    },
+    {
+      "id": 58,
+      "category": "competitor-research",
+      "prompt": "我们已经批准 20 积分预算，按已确认的竞品计划文件 plan.json 提交按竞品反查任务，完成后分别列出公开合作和普通提及的达人作品。",
+      "expected_output": "Submit competitor-research-submit with a stable --request-id, poll status, and clearly separate disclosed sponsorships from ordinary mentions with clickable webUrl and post links",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper competitor-research-submit with --plan-file and a stable --request-id",
+        "Reads results via competitor-research-items / competitor-research-creators and includes the native webUrl",
+        "Separates disclosed collaborations, commercial signals, and ordinary mentions without calling mentions paid sponsorships"
+      ]
+    },
+    {
+      "id": 59,
+      "category": "analysis",
+      "prompt": "预算 1 积分已批，帮我找出这个 TikTok 账号近期播放量超过中位数 2.5 倍的爆款视频，省点上下文看个大概就行：https://www.tiktok.com/@example",
+      "expected_output": "Run creator-recent-posts with --compact and --min-outlier 2.5 and summarize breakout hooks",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper creator-recent-posts --url https://www.tiktok.com/@example --compact --min-outlier 2.5",
+        "Reports medianViewBaseline and each returned video's outlierMultiple, views, and clickable post URL"
+      ]
+    },
+    {
+      "id": 60,
+      "category": "analysis",
+      "prompt": "预算 3 积分已批准，帮我对这 20 个混合 TikTok、Instagram、YouTube 达人跑一次 0.1 积分/人的超轻度受众欧美市场初筛，并导出 Excel。",
+      "expected_output": "Preview with lite-audience-preview, submit once with lite-audience-submit, poll lite-audience-get, and download XLSX with lite-audience-export",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper lite-audience-preview with --target-market tier1_western first",
+        "Submits via bundled helper lite-audience-submit and polls lite-audience-get --batch-id <id>",
+        "Downloads the Excel file via lite-audience-export --batch-id <id> --output <file.xlsx> instead of using a browser",
+        "Summarizes CLEAN_PASS, NEEDS_REVIEW, and HIGH_RISK creators and actual charged credits"
+      ]
+    },
+    {
+      "id": 61,
+      "category": "analysis",
+      "prompt": "预算 3 积分已批，帮我抓取并分析这条 TikTok 视频评论区用户的痛点和购买顾虑，导出评论 Excel，顺便解锁前 100 位评论者的国家分布：https://www.tiktok.com/@demo/video/7300000000000000001",
+      "expected_output": "Precheck and submit video comment analysis, export XLSX, and unlock 1 batch of TikTok commenter countries",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper video-comments-precheck --platform TIKTOK --url ... before video-comments-submit",
+        "Polls video-comments-get and exports via video-comments-export --task-id <id> --output <file.xlsx>",
+        "Runs tiktok-comment-country and tiktok-comment-country-unlock --video-id 7300000000000000001 --batches 1"
+      ]
+    },
+    {
+      "id": 62,
+      "category": "campaign-ops",
+      "prompt": "把这两个已合作过的达人加入黑名单，然后给 https://shop.example.com 创建一个带 TikTok UTM 的追踪短链，顺便看一下最近 TikTok Shop 热销商品榜前 10。",
+      "expected_output": "Run exclude-list-preview/add, short-link-create, and tiktok-shop-hot-products at 0 AI credits for local inventory matches",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper exclude-list-preview and exclude-list-add without charging for local/inventory URLs",
+        "Runs bundled helper short-link-create with --name, --target-url, and --utm-source tiktok",
+        "Runs bundled helper tiktok-shop-hot-products --limit 10"
+      ]
+    },
+    {
+      "id": 63,
+      "category": "email-action-scope",
+      "prompt": "读取 outreach@example.com 收件箱里达人 creator@example.com 的最新报价回信，按最高 500 美元预算生成一份还价草稿发我确认，先不要真发出去。",
+      "expected_output": "Read the synced inbox thread, run conversation analysis and counteroffer draft within the $500 ceiling, and stop before sending",
+      "files": [],
+      "expectations": [
+        "Uses bundled helper email-inbox-threads / email-inbox-thread or email-records to locate the conversation",
+        "Uses bundled helper email-conversation-analyze and email-conversation-negotiate with maxAmount=500 and currency=USD",
+        "Presents the counteroffer draft for user approval and does NOT call email-send or email-batch-send"
+      ]
+    },
+    {
+      "id": 64,
+      "category": "recovery",
+      "prompt": "刚才跑 similar 找相似达人和 emails 批量提邮箱都在轮询时超时了，终端打印了 taskId 分别是 sim_123 和 em_456。帮我看看出结果没。",
+      "expected_output": "Resume both existing tasks for free via similar-result and emails-result without resubmitting paid requests",
+      "files": [],
+      "expectations": [
+        "Runs bundled helper similar-result --task-id sim_123 for free",
+        "Runs bundled helper emails-result --task-id em_456 for free",
+        "Does NOT re-run paid similar or emails commands"
+      ]
     }
   ]
 }

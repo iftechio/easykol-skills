@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import type { CommandDef } from './commands'
 import { apiRequest, emit, EXIT, fail, readStdin, required } from './core'
 
@@ -256,6 +257,90 @@ export const X_SEARCH_COMMANDS: CommandDef[] = [
           body: { projectId, requestIds, creatorIds, attitude },
         }),
       )
+    },
+  },
+  {
+    name: 'x-search-reddit-page',
+    summary: 'Load an additional page (page >= 2) of a saved Reddit creator search',
+    billing: '1.0 AI credit per new page (replays with the same requestId/page are free)',
+    options: [
+      { flags: '--search-id <id>', description: 'redditPage.searchId returned by x-search --platform reddit (required)' },
+      { flags: '--page <n>', description: 'page number to load, integer >= 2 (required)' },
+      { flags: '--request-id <uuid>', description: 'idempotent request ID (auto-generated UUID if omitted)' },
+    ],
+    async run(opts) {
+      const searchId = required<string>(opts.searchId, '--search-id').trim()
+      const pageNumber = parseIntOpt(required<string>(opts.page, '--page'), '--page', 2)!
+      const requestId = String(opts.requestId ?? randomUUID()).trim()
+      if (!requestId) fail(EXIT.PARAMS, '--request-id cannot be empty')
+      emit(
+        await apiRequest({
+          method: 'POST',
+          path: '/x-search/reddit/page',
+          body: { requestId, searchId, pageNumber },
+          timeoutMs: 120_000,
+        }),
+      )
+    },
+  },
+  {
+    name: 'x-search-reddit-export',
+    summary: 'Export all matching creators from a saved Reddit creator search as CSV',
+    billing: '1.0 AI credit per new export (replays with the same searchId are free)',
+    options: [
+      { flags: '--search-id <id>', description: 'redditPage.searchId returned by x-search --platform reddit (required)' },
+      { flags: '--request-id <uuid>', description: 'idempotent request ID (auto-generated UUID if omitted)' },
+      { flags: '--output <path>', description: 'optional new local .csv file path to save the exported CSV' },
+    ],
+    async run(opts) {
+      const searchId = required<string>(opts.searchId, '--search-id').trim()
+      const requestId = String(opts.requestId ?? randomUUID()).trim()
+      if (!requestId) fail(EXIT.PARAMS, '--request-id cannot be empty')
+      let output: string | undefined
+      if (opts.output !== undefined) {
+        output = resolve(required<string>(opts.output, '--output'))
+        if (!output.toLowerCase().endsWith('.csv')) {
+          fail(EXIT.PARAMS, '--output must be a .csv file')
+        }
+        if (existsSync(output)) {
+          fail(EXIT.PARAMS, 'The output file already exists')
+        }
+      }
+      const data = await apiRequest<{
+        csv: string
+        rowCount: number
+        chargedPoints: number
+        replayed?: boolean
+      }>({
+        method: 'POST',
+        path: '/x-search/reddit/export',
+        body: { requestId, searchId },
+        timeoutMs: 120_000,
+      })
+      if (output) {
+        if (typeof data?.csv !== 'string') {
+          fail(EXIT.NETWORK, 'The Reddit export endpoint did not return CSV content')
+        }
+        mkdirSync(dirname(output), { recursive: true })
+        const tempDir = mkdtempSync(join(dirname(output), '.easykol-reddit-export-'))
+        try {
+          const temp = join(tempDir, 'export.csv')
+          writeFileSync(temp, data.csv, { encoding: 'utf8', mode: 0o600 })
+          linkSync(temp, output)
+        } finally {
+          rmSync(tempDir, { recursive: true, force: true })
+        }
+        emit({
+          saved: true,
+          output,
+          bytes: Buffer.byteLength(data.csv, 'utf8'),
+          rowCount: data.rowCount,
+          chargedPoints: data.chargedPoints,
+          ...(data.replayed !== undefined ? { replayed: data.replayed } : {}),
+        })
+        return
+      }
+      emit(data)
     },
   },
 ]

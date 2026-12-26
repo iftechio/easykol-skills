@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.3'
+export const CLI_VERSION = '0.9.4'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -332,6 +332,7 @@ export function isBillableApiCall(opts: CallOptions): boolean {
     path === '/competitor-research/runs' ||
     path === '/x-search/search' ||
     path === '/x-search/reddit/page' ||
+    path === '/x-search/reddit/export' ||
     path === '/creators/recent-posts' ||
     path === '/creators/by-email' ||
     path === '/email/draft' ||
@@ -378,7 +379,7 @@ export function estimateBillablePoints(opts: CallOptions): number {
     return body.platform === 'reddit' ? 2 : 1
   }
   if (path === '/x-search/reddit/page') return 1
-  if (path === '/x-search/reddit/export') return 0
+  if (path === '/x-search/reddit/export') return 1
   if (path === '/lite-audience/batches') {
     const count = Array.isArray(body.links) ? Math.min(100, Math.max(1, body.links.length)) : 1
     return Math.round(count * 100) / 1000

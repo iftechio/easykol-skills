@@ -346,3 +346,132 @@ test('campaign binary exports block cross-origin redirects, validate xlsx/csv fo
   ])).stdout).data
   assert.equal(savedCsv.saved, true)
 })
+
+test('v0.9.4 schema --compact/--filter, self-healing error hints, Reddit page/export, and similar/emails free recovery', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'easykol-skill-v094-'))
+  const requests = []
+  let similarDone = false
+  let emailsDone = false
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : undefined
+    requests.push({ method: req.method, path: req.url, body })
+    res.setHeader('content-type', 'application/json')
+    if (req.method === 'POST' && req.url === '/external/v1/similar') {
+      res.end(JSON.stringify({ data: { taskId: 'sim_task_1', status: 'PROCESSING' } }))
+      return
+    }
+    if (req.method === 'GET' && req.url === '/external/v1/similar/sim_task_1') {
+      res.end(JSON.stringify({
+        data: similarDone
+          ? { taskId: 'sim_task_1', status: 'COMPLETED', result: { items: [{ username: 'lookalike1' }] } }
+          : { taskId: 'sim_task_1', status: 'PROCESSING' },
+      }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/external/v1/kol-emails') {
+      res.end(JSON.stringify({ data: { id: 'em_task_1', status: 'PROCESSING' } }))
+      return
+    }
+    if (req.method === 'GET' && req.url === '/external/v1/kol-emails/em_task_1') {
+      res.end(JSON.stringify({
+        data: emailsDone
+          ? { id: 'em_task_1', status: 'COMPLETED', downloadUrl: 'https://r2.example.com/emails.xlsx' }
+          : { id: 'em_task_1', status: 'PROCESSING' },
+      }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/external/v1/x-search/reddit/page') {
+      res.end(JSON.stringify({
+        data: {
+          platform: 'reddit',
+          chargedPoints: 1,
+          redditPage: { searchId: body.searchId, pageNumber: body.pageNumber, totalPages: 3, totalCandidates: 120, pageSize: 50 },
+          creators: [{ id: 'r_2', username: 'reddit_dev' }],
+        },
+      }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/external/v1/x-search/reddit/export') {
+      res.end(JSON.stringify({
+        data: {
+          csv: '\uFEFF"username","profileUrl"\r\n"reddit_dev","https://www.reddit.com/user/reddit_dev"',
+          rowCount: 1,
+          chargedPoints: 1,
+        },
+      }))
+      return
+    }
+    res.end(JSON.stringify({ data: { ok: true } }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiBase: base, apiKey: 'fixture', email: 'caller@example.com' }))
+  writeFileSync(join(dir, 'active-budget.json'), JSON.stringify({
+    budgetId: 'bgt_local_v094',
+    mode: 'local',
+    status: 'ACTIVE',
+    label: null,
+    maxPoints: 3.5,
+    spentPoints: 0,
+    reservedPoints: 0,
+    remainingPoints: 3.5,
+  }))
+  const entry = process.env.EASYKOL_TEST_ENTRY
+    || fileURLToPath(new URL('../../skills/easykol/scripts/api.cjs', import.meta.url))
+  const execute = promisify(execFile)
+  const run = (args) => execute(process.execPath, [entry, ...args], {
+    env: { ...process.env, EASYKOL_CONFIG_DIR: dir, EASYKOL_API_BASE: base },
+  })
+
+  // 1. Compact & filtered schema discovery
+  const fullOut = (await run(['schema', '--all'])).stdout
+  const compactOut = (await run(['schema', '--compact'])).stdout
+  assert.ok(compactOut.length < fullOut.length / 4, 'schema --compact should be >4x smaller than schema --all')
+  const compactCmds = JSON.parse(compactOut).data.commands
+  assert.equal('options' in compactCmds[0], false)
+  const redditCmds = JSON.parse((await run(['schema', '--compact', '--filter', 'reddit'])).stdout).data.commands
+  assert.ok(redditCmds.some((c) => c.name === 'x-search-reddit-page'))
+  assert.ok(redditCmds.some((c) => c.name === 'x-search-reddit-export'))
+
+  // 2. Self-healing unknown option & closest command hints
+  const badFlag = spawnSync(process.execPath, [entry, 'lite-audience-export', '--out', '/tmp/a.xlsx'], { encoding: 'utf8' })
+  assert.equal(badFlag.status, 6)
+  assert.match(JSON.parse(badFlag.stdout).error.message, /Valid options for lite-audience-export:.*--output <path>/)
+  const badCmd = spawnSync(process.execPath, [entry, 'email-batch-get'], { encoding: 'utf8' })
+  assert.equal(badCmd.status, 6)
+  assert.match(JSON.parse(badCmd.stdout).error.message, /closest commands:.*email-batch-receipt/)
+
+  // 3. similar & emails submit-only + timeout stderr hint + free *-result recovery (even after budget closes)
+  const simSub = JSON.parse((await run(['similar', '--url', 'https://www.tiktok.com/@seed', '--submit-only'])).stdout).data
+  assert.equal(simSub.taskId, 'sim_task_1')
+  const emSub = JSON.parse((await run(['emails', '--tt-urls', 'https://www.tiktok.com/@seed', '--submit-only'])).stdout).data
+  assert.equal(emSub.taskId, 'em_task_1')
+
+  // Reddit page (1.0 pt) + Reddit export (1.0 pt) -> total spent = 1.0 (similar) + 0.1 (emails) + 1.0 + 1.0 = 3.1 <= 3.5
+  const rPage = JSON.parse((await run(['x-search-reddit-page', '--search-id', '11111111-1111-4111-8111-111111111111', '--page', '2'])).stdout).data
+  assert.equal(rPage.redditPage.pageNumber, 2)
+
+  const redditCsvPath = join(dir, 'reddit-creators.csv')
+  const rExp = JSON.parse((await run(['x-search-reddit-export', '--search-id', '11111111-1111-4111-8111-111111111111', '--output', redditCsvPath])).stdout).data
+  assert.equal(rExp.saved, true)
+  assert.equal(rExp.rowCount, 1)
+  // Refuses overwriting existing CSV
+  await assert.rejects(run(['x-search-reddit-export', '--search-id', '11111111-1111-4111-8111-111111111111', '--output', redditCsvPath]), { code: 6 })
+  // Next 1.0-pt paid call exceeds remaining 0.4 local budget -> blocked with exit 8!
+  await assert.rejects(run(['x-search-reddit-export', '--search-id', '11111111-1111-4111-8111-111111111111']), { code: 8 })
+
+  // Free similar-result & emails-result still succeed at 0 remaining budget without charging!
+  similarDone = true
+  emailsDone = true
+  const simRes = JSON.parse((await run(['similar-result', '--task-id', 'sim_task_1'])).stdout).data
+  assert.equal(simRes.status, 'COMPLETED')
+  const emRes = JSON.parse((await run(['emails-result', '--task-id', 'em_task_1'])).stdout).data
+  assert.equal(emRes.downloadUrl, 'https://r2.example.com/emails.xlsx')
+})

@@ -23,17 +23,29 @@ for (const cmd of commands) {
 // schema — self-description so the agent never has to memorize parameters
 program
   .command('schema [command]')
-  .description('Print the full command tree, or one command schema [free]')
+  .description('Print the command tree (full or --compact), or one command schema [free]')
   .option('--all', 'print the full command tree')
-  .action((command: string | undefined) => {
-    const all = commands.map(describe)
+  .option('--compact', 'omit per-command option lists to save LLM context tokens')
+  .option('--filter <keyword>', 'filter commands by name or summary keyword')
+  .action((command: string | undefined, opts: { compact?: boolean; filter?: string }) => {
+    const format = opts.compact
+      ? (c: (typeof commands)[number]) => ({ name: c.name, billing: c.billing, summary: c.summary })
+      : describe
     if (command) {
-      const found = all.find((d) => d.name === command)
+      const found = commands.find((d) => d.name === command)
       if (!found) fail(EXIT.PARAMS, `Unknown command: ${command}`)
-      emit(found)
-    } else {
-      emit({ commands: all })
+      emit(format(found))
+      return
     }
+    const needle = opts.filter?.trim().toLowerCase()
+    const list = needle
+      ? commands.filter(
+          (c) =>
+            c.name.toLowerCase().includes(needle) ||
+            c.summary.toLowerCase().includes(needle),
+        )
+      : commands
+    emit({ commands: list.map(format) })
   })
 
 // exit-codes — agents drive error handling off these

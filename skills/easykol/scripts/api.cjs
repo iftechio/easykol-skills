@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.3";
+var CLI_VERSION = "0.9.4";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -212,7 +212,7 @@ function isBillableApiCall(opts) {
     const body2 = opts.body;
     return Array.isArray(body2?.crawlerLineNumbers) && body2.crawlerLineNumbers.length > 0;
   }
-  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/competitor-research/runs" || path2 === "/x-search/search" || path2 === "/x-search/reddit/page" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/lite-audience/batches" || path2 === "/video-comments/tasks" || path2 === "/video-comments/tiktok-country/unlock" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
+  return path2 === "/similar" || path2 === "/kol-emails" || path2 === "/intelligent-search" || path2 === "/web-search" || path2 === "/audience" || path2 === "/fake-followers" || path2 === "/ai-video-analysis" || path2 === "/competitor-research/runs" || path2 === "/x-search/search" || path2 === "/x-search/reddit/page" || path2 === "/x-search/reddit/export" || path2 === "/creators/recent-posts" || path2 === "/creators/by-email" || path2 === "/email/draft" || path2 === "/lite-audience/batches" || path2 === "/video-comments/tasks" || path2 === "/video-comments/tiktok-country/unlock" || path2 === "/source-discovery" || path2 === "/source-discovery/tasks" || path2 === "/full-discovery" || path2 === "/full-discovery/tasks" || /^\/full-discovery\/(?:tasks\/)?[^/]+\/settle$/.test(path2) || /^\/source-discovery\/hashtag\/[^/]+\/(?:batches|tasks\/[^/]+\/retry)$/.test(path2);
 }
 function estimateBillablePoints(opts) {
   const method = (opts.method || "GET").toUpperCase();
@@ -240,7 +240,7 @@ function estimateBillablePoints(opts) {
     return body2.platform === "reddit" ? 2 : 1;
   }
   if (path2 === "/x-search/reddit/page") return 1;
-  if (path2 === "/x-search/reddit/export") return 0;
+  if (path2 === "/x-search/reddit/export") return 1;
   if (path2 === "/lite-audience/batches") {
     const count = Array.isArray(body2.links) ? Math.min(100, Math.max(1, body2.links.length)) : 1;
     return Math.round(count * 100) / 1e3;
@@ -556,11 +556,11 @@ async function apiRequest(opts) {
   failHttp(base, r);
 }
 function readStdin() {
-  return new Promise((resolve4) => {
+  return new Promise((resolve5) => {
     let buf = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (c) => buf += c);
-    process.stdin.on("end", () => resolve4(buf));
+    process.stdin.on("end", () => resolve5(buf));
   });
 }
 function searchSessionBudget() {
@@ -1703,7 +1703,7 @@ async function pollCompetitorRun(runId, timeoutMs) {
       return run;
     }
     const waitMs = Math.min(1e4, Math.max(0, deadline - Date.now()));
-    if (waitMs > 0) await new Promise((resolve4) => setTimeout(resolve4, waitMs));
+    if (waitMs > 0) await new Promise((resolve5) => setTimeout(resolve5, waitMs));
   }
   fail(
     EXIT.GENERIC,
@@ -2806,7 +2806,7 @@ async function poll(entry, initial, opts, deadline, requireFinal) {
   confirmProject(task, entry.projectId);
   while (opts.wait !== false && (requireFinal || !task.resultsReady) && !["COMPLETED", "FAILED"].includes(task.status) && Date.now() < deadline) {
     await new Promise(
-      (resolve4) => setTimeout(resolve4, Math.min(3e3, Math.max(0, deadline - Date.now())))
+      (resolve5) => setTimeout(resolve5, Math.min(3e3, Math.max(0, deadline - Date.now())))
     );
     const r = await apiCall({
       version: 2,
@@ -5234,6 +5234,7 @@ var SOCIAL_DATA_COMMANDS = [
 // src/x-search.ts
 var import_node_crypto8 = require("crypto");
 var import_node_fs12 = require("fs");
+var import_node_path8 = require("path");
 function parseList(raw) {
   if (!raw) return void 0;
   const items = raw.split(",").map((s) => s.trim()).filter(Boolean);
@@ -5481,6 +5482,85 @@ var X_SEARCH_COMMANDS = [
         })
       );
     }
+  },
+  {
+    name: "x-search-reddit-page",
+    summary: "Load an additional page (page >= 2) of a saved Reddit creator search",
+    billing: "1.0 AI credit per new page (replays with the same requestId/page are free)",
+    options: [
+      { flags: "--search-id <id>", description: "redditPage.searchId returned by x-search --platform reddit (required)" },
+      { flags: "--page <n>", description: "page number to load, integer >= 2 (required)" },
+      { flags: "--request-id <uuid>", description: "idempotent request ID (auto-generated UUID if omitted)" }
+    ],
+    async run(opts) {
+      const searchId = required(opts.searchId, "--search-id").trim();
+      const pageNumber = parseIntOpt(required(opts.page, "--page"), "--page", 2);
+      const requestId2 = String(opts.requestId ?? (0, import_node_crypto8.randomUUID)()).trim();
+      if (!requestId2) fail(EXIT.PARAMS, "--request-id cannot be empty");
+      emit(
+        await apiRequest({
+          method: "POST",
+          path: "/x-search/reddit/page",
+          body: { requestId: requestId2, searchId, pageNumber },
+          timeoutMs: 12e4
+        })
+      );
+    }
+  },
+  {
+    name: "x-search-reddit-export",
+    summary: "Export all matching creators from a saved Reddit creator search as CSV",
+    billing: "1.0 AI credit per new export (replays with the same searchId are free)",
+    options: [
+      { flags: "--search-id <id>", description: "redditPage.searchId returned by x-search --platform reddit (required)" },
+      { flags: "--request-id <uuid>", description: "idempotent request ID (auto-generated UUID if omitted)" },
+      { flags: "--output <path>", description: "optional new local .csv file path to save the exported CSV" }
+    ],
+    async run(opts) {
+      const searchId = required(opts.searchId, "--search-id").trim();
+      const requestId2 = String(opts.requestId ?? (0, import_node_crypto8.randomUUID)()).trim();
+      if (!requestId2) fail(EXIT.PARAMS, "--request-id cannot be empty");
+      let output;
+      if (opts.output !== void 0) {
+        output = (0, import_node_path8.resolve)(required(opts.output, "--output"));
+        if (!output.toLowerCase().endsWith(".csv")) {
+          fail(EXIT.PARAMS, "--output must be a .csv file");
+        }
+        if ((0, import_node_fs12.existsSync)(output)) {
+          fail(EXIT.PARAMS, "The output file already exists");
+        }
+      }
+      const data = await apiRequest({
+        method: "POST",
+        path: "/x-search/reddit/export",
+        body: { requestId: requestId2, searchId },
+        timeoutMs: 12e4
+      });
+      if (output) {
+        if (typeof data?.csv !== "string") {
+          fail(EXIT.NETWORK, "The Reddit export endpoint did not return CSV content");
+        }
+        (0, import_node_fs12.mkdirSync)((0, import_node_path8.dirname)(output), { recursive: true });
+        const tempDir = (0, import_node_fs12.mkdtempSync)((0, import_node_path8.join)((0, import_node_path8.dirname)(output), ".easykol-reddit-export-"));
+        try {
+          const temp = (0, import_node_path8.join)(tempDir, "export.csv");
+          (0, import_node_fs12.writeFileSync)(temp, data.csv, { encoding: "utf8", mode: 384 });
+          (0, import_node_fs12.linkSync)(temp, output);
+        } finally {
+          (0, import_node_fs12.rmSync)(tempDir, { recursive: true, force: true });
+        }
+        emit({
+          saved: true,
+          output,
+          bytes: Buffer.byteLength(data.csv, "utf8"),
+          rowCount: data.rowCount,
+          chargedPoints: data.chargedPoints,
+          ...data.replayed !== void 0 ? { replayed: data.replayed } : {}
+        });
+        return;
+      }
+      emit(data);
+    }
   }
 ];
 
@@ -5530,7 +5610,7 @@ async function readApiCapabilities() {
   const quota = await apiRequest({ path: "/quota" });
   return quota?.capabilities;
 }
-async function pollTask(path2, intervalMs = 3e3, timeoutMs = 12e4, requestTimeoutMs) {
+async function pollTask(path2, intervalMs = 3e3, timeoutMs = 12e4, requestTimeoutMs, resumeCommand2) {
   const base = currentApiBase();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -5548,7 +5628,8 @@ async function pollTask(path2, intervalMs = 3e3, timeoutMs = 12e4, requestTimeou
     }
     await new Promise((res) => setTimeout(res, intervalMs));
   }
-  fail(EXIT.GENERIC, `Task timed out after ${timeoutMs / 1e3}s`);
+  const suffix = resumeCommand2 ? `; resume for free with ${resumeCommand2}` : "";
+  fail(EXIT.GENERIC, `Task timed out after ${timeoutMs / 1e3}s${suffix}`);
 }
 var API_COMMANDS = [
   {
@@ -5624,6 +5705,7 @@ var API_COMMANDS = [
       { flags: "--max-avg-likes <n>", description: "max avg likes (IG only)" },
       { flags: "--has-video-cart", description: "requires a TikTok seed and stored post-level product anchor evidence" },
       { flags: "--dedup-days <n>", description: "skip creators seen in past N days (default 3, 0 = off)" },
+      { flags: "--submit-only", description: "return taskId and current status immediately without polling" },
       { flags: "--timeout <s>", description: "poll timeout in seconds (default 120)" }
     ],
     async run(opts) {
@@ -5643,10 +5725,38 @@ var API_COMMANDS = [
         minAverageLikeCount: num(opts.minAvgLikes),
         maxAverageLikeCount: num(opts.maxAvgLikes)
       };
-      const task = await apiRequest({ method: "POST", path: "/similar", body: body2 });
+      const task = await apiRequest({
+        method: "POST",
+        path: "/similar",
+        body: body2
+      });
+      if (opts.submitOnly) {
+        emit(task);
+        return;
+      }
+      if (task.status === "COMPLETED") {
+        emit(task.result ?? task);
+        return;
+      }
+      const resumeCmd = `similar-result --task-id ${task.taskId}`;
+      process.stderr.write(`Similar search task ${task.taskId}; resume with ${resumeCmd}
+`);
       const timeoutMs = (num(opts.timeout) ?? 120) * 1e3;
-      const done = await pollTask(`/similar/${task.taskId}`, 3e3, timeoutMs);
+      const done = await pollTask(`/similar/${task.taskId}`, 3e3, timeoutMs, void 0, resumeCmd);
       emit(done.result ?? done);
+    }
+  },
+  {
+    name: "similar-result",
+    summary: "Read the status and result of an existing lookalike (similar) task for free",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--task-id <id>", description: "taskId returned by similar (required)" }
+    ],
+    async run(opts) {
+      const taskId2 = required(opts.taskId, "--task-id");
+      if (!/^[a-zA-Z0-9_-]+$/.test(taskId2)) fail(EXIT.PARAMS, "Invalid --task-id");
+      emit(await apiRequest({ path: `/similar/${taskId2}`, timeoutMs: 15e3 }));
     }
   },
   {
@@ -5758,6 +5868,7 @@ var API_COMMANDS = [
       { flags: "--tt-urls <list>", description: "comma-separated TikTok profile URLs" },
       { flags: "--yt-urls <list>", description: "comma-separated YouTube profile URLs" },
       { flags: "--ins-urls <list>", description: "comma-separated Instagram profile URLs" },
+      { flags: "--submit-only", description: "return taskId and current status immediately without polling" },
       { flags: "--timeout <s>", description: "poll timeout in seconds (default 180)" }
     ],
     async run(opts) {
@@ -5774,9 +5885,29 @@ var API_COMMANDS = [
       });
       const taskId2 = task.taskId ?? task.id;
       required(taskId2, "taskId from response");
+      if (opts.submitOnly || task.status === "COMPLETED") {
+        emit({ ...task, taskId: taskId2 });
+        return;
+      }
+      const resumeCmd = `emails-result --task-id ${taskId2}`;
+      process.stderr.write(`Bulk email extraction task ${taskId2}; resume with ${resumeCmd}
+`);
       const timeoutMs = (num(opts.timeout) ?? 180) * 1e3;
-      const done = await pollTask(`/kol-emails/${taskId2}`, 4e3, timeoutMs);
+      const done = await pollTask(`/kol-emails/${taskId2}`, 4e3, timeoutMs, void 0, resumeCmd);
       emit(done);
+    }
+  },
+  {
+    name: "emails-result",
+    summary: "Read the status and Excel downloadUrl of an existing bulk email extraction task for free",
+    billing: "free (0 AI credits)",
+    options: [
+      { flags: "--task-id <id>", description: "taskId returned by emails (required)" }
+    ],
+    async run(opts) {
+      const taskId2 = required(opts.taskId, "--task-id");
+      if (!/^[a-zA-Z0-9_-]+$/.test(taskId2)) fail(EXIT.PARAMS, "Invalid --task-id");
+      emit(await apiRequest({ path: `/kol-emails/${taskId2}`, timeoutMs: 15e3 }));
     }
   },
   {
@@ -6100,18 +6231,76 @@ var commands2 = [
   doctorCommand,
   ...API_COMMANDS.map((command2) => command2.name === "auth" ? { ...command2, options: command2.options.filter((o) => !o.flags.startsWith("--key ")) } : command2)
 ];
+function describeCompact(cmd) {
+  return { name: cmd.name, billing: cmd.billing, summary: cmd.summary };
+}
+function suggestCommands(input) {
+  const needle = input.toLowerCase().trim();
+  if (!needle) return [];
+  const parts = needle.split(/[-_]+/).filter((p) => p.length >= 2);
+  const scored = commands2.map((c) => {
+    const name = c.name.toLowerCase();
+    let score = 0;
+    if (name.includes(needle) || needle.includes(name)) score += 5;
+    for (const part of parts) {
+      if (name.includes(part)) score += 2;
+      else if (c.summary.toLowerCase().includes(part)) score += 1;
+    }
+    return { name: c.name, score };
+  }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return scored.slice(0, 5).map((item) => item.name);
+}
 async function main() {
   const [name, ...args] = process.argv.slice(2);
   if (name === "--version") return void process.stdout.write(`${CLI_VERSION}
 `);
   if (!name || name === "--help" || name === "schema") {
-    const found = args[0] && args[0] !== "--all" ? commands2.find((c) => c.name === args[0]) : void 0;
-    if (args[0] && args[0] !== "--all" && !found) fail(EXIT.PARAMS, `Unknown operation: ${args[0]}`);
-    return emit(found ? describe2(found) : { commands: commands2.map(describe2) });
+    let schemaTarget;
+    let compact = false;
+    let filterTerm;
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i];
+      if (arg === "--all") continue;
+      if (arg === "--compact") {
+        compact = true;
+        continue;
+      }
+      if (arg === "--filter") {
+        filterTerm = requiredFlagValue(args[++i], "--filter");
+        continue;
+      }
+      if (arg.startsWith("--filter=")) {
+        filterTerm = requiredFlagValue(arg.slice("--filter=".length), "--filter");
+        continue;
+      }
+      if (arg.startsWith("--")) {
+        fail(EXIT.PARAMS, `Unknown schema option: ${arg}. Valid options: --all, --compact, --filter <keyword>`);
+      }
+      if (!schemaTarget) schemaTarget = arg;
+      else fail(EXIT.PARAMS, `Unexpected extra argument: ${arg}`);
+    }
+    if (schemaTarget) {
+      const found = commands2.find((c) => c.name === schemaTarget);
+      if (!found) {
+        const hints = suggestCommands(schemaTarget);
+        const suffix = hints.length ? `; closest commands: ${hints.join(", ")}` : "";
+        fail(EXIT.PARAMS, `Unknown operation: ${schemaTarget}${suffix}`);
+      }
+      return emit(compact ? describeCompact(found) : describe2(found));
+    }
+    const needle = filterTerm?.toLowerCase();
+    const list2 = needle ? commands2.filter(
+      (c) => c.name.toLowerCase().includes(needle) || c.summary.toLowerCase().includes(needle)
+    ) : commands2;
+    return emit({ commands: list2.map(compact ? describeCompact : describe2) });
   }
   if (name === "exit-codes") return emit(EXIT);
   const command2 = commands2.find((c) => c.name === name);
-  if (!command2) fail(EXIT.PARAMS, `Unknown operation: ${name}; use schema --all`);
+  if (!command2) {
+    const hints = suggestCommands(name);
+    const suffix = hints.length ? `; closest commands: ${hints.join(", ")}` : "";
+    fail(EXIT.PARAMS, `Unknown operation: ${name}${suffix}; use schema --compact or schema --all`);
+  }
   if (args.includes("--help")) return emit(describe2(command2));
   const options2 = {};
   for (const option of command2.options) {
@@ -6123,7 +6312,8 @@ async function main() {
   try {
     values = (0, import_node_util4.parseArgs)({ args, options: options2, strict: true, allowPositionals: false }).values;
   } catch (error) {
-    fail(EXIT.PARAMS, error.message);
+    const validFlags = command2.options.map((o) => o.flags).join(", ") || "(no options)";
+    fail(EXIT.PARAMS, `${error.message}. Valid options for ${command2.name}: ${validFlags}`);
   }
   const opts = {};
   for (const [key2, value] of Object.entries(values)) {
@@ -6131,5 +6321,10 @@ async function main() {
     opts[positive.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())] = key2.startsWith("no-") ? !value : value;
   }
   await command2.run(opts);
+}
+function requiredFlagValue(val, flag) {
+  const trimmed = val?.trim();
+  if (!trimmed) fail(EXIT.PARAMS, `Missing required value for ${flag}`);
+  return trimmed;
 }
 main().catch((error) => fail(EXIT.GENERIC, error?.message || String(error)));

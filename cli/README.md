@@ -87,8 +87,17 @@ easykol search-v2 \
 | `parse`（V1） | 免费 | 预览同步搜索的标签和关键词 |
 | `more-words` | 免费 | 扩展更多关键词（排除已展示的） |
 | `search`（V1） | 返回数量 | 执行旧版同步搜索，N 个结果扣 N 原始配额 |
-| `schema [cmd]` | 免费 | 查看命令参数（用于 AI Agent 集成） |
-| `exit-codes` | 免费 | 查看所有退出码含义 |
+| `schema [cmd]` | 免费 | 查看命令参数（支持 `--compact` 省 Token 概览、`--filter <词>` 按关键字过滤、`--all` 完整参数树） |
+| `exit-codes` | 免费 | 查看所有退出码含义（`0`–`8`） |
+| `budget-start` / `budget-status` / `budget-topup` / `budget-close` | 免费 | 锁定、查看、追加和关闭用户授权的任务预算闸门 |
+| `social-data-limits` / `social-data` | 免费（0 积分） | 8 平台（YT/IG/TT/X/Threads/Reddit/FB/LinkedIn）26 路由公开基础数据与近期作品查询 |
+| `x-search-pricing` / `x-search` / `x-search-result` / `x-search-history` / `x-search-favorite` / `x-search-reddit-page` / `x-search-reddit-export` | 按实时报价 / 读免费 | X (Twitter) 与 Reddit 智能/关键词找达人、翻页、CSV 导出及收藏入项目 |
+| `competitor-research-*` | 计划/读取免费；提交 `10/20/30` 积分 | 按竞品反查 TikTok / Instagram / YouTube 合作作品、披露分类与达人联系方式 |
+| `kol` / `creator-recent-posts` / `tiktok-cart` / `creators-by-email` / `emails` / `emails-result` | `0.02`–`0.1` 积分（`emails-result` 免费） | 达人档案、最多 60 条近期作品（含 `outlierMultiple` 爆款倍数、`--compact`、`--min-outlier`）、挂车核验、邮箱反查与批量提邮箱 |
+| `lite-audience-*` / `audience` / `audience-result` / `fake-followers*` | 轻度 `0.1`/人；完整 `1/2/6`；假粉 `2`（读取/导出免费） | 最多 100 人跨平台超轻度受众初筛及导出、1×/2×/6× 完整受众与假粉检测 |
+| `video` / `video-analysis*` / `video-comments-*` / `tiktok-comment-country*` / `tracked-videos*` | 视频 `0.02`；拆解 `0.5`；评论 `2.0`；国家 `1.0`/百人；已跟踪 `0` | 跨平台视频指标、AI 画面口播拆解、评论痛点挖掘与导出、TikTok 评论者国家分布、已跟踪投放趋势 |
+| `exclude-list-*` / `short-link*` / `brand-monitor*` / `tiktok-shop-hot-*` | 本地黑名单及短链/舆情/热榜均免费 | 账号/团队排除黑名单、UTM 转化短链、品牌舆情日报与导出、TikTok Shop 热销榜 |
+| `email-*` | 模板/收件箱/草稿/群发/阶段免费；风险检测前 10 次免费后 `0.01`；AI 写信 `0.05` | 完整邮件建联、收件箱同步与会话、草稿附件、幂等批量群发、自动跟进及谈判分析 |
 
 ## 旧版 V1 筛选参数
 
@@ -132,7 +141,7 @@ V2 和结果导出的字段见[搜索及结果筛选](../skills/easykol/referenc
 { "status": "error", "error": { "code": 2, "message": "Not authenticated..." } }
 ```
 
-进程退出码：`0` 成功 · `1` 通用错误 · `2` 未认证 · `3` 配额不足 · `4` 无权限 · `5` 网络错误 · `6` 参数错误 · `7` 限流
+进程退出码：`0` 成功 · `1` 通用错误 · `2` 未认证 · `3` 配额不足 · `4` 无权限/需升级版本 · `5` 网络错误 · `6` 参数错误 · `7` 限流 · `8` 未设任务预算或已达用户批准预算上限
 
 ## V1 兼容示例
 
@@ -166,10 +175,14 @@ easykol search --sentence "skincare influencers" --platform INSTAGRAM \
 本 CLI 为 Claude Code 等 AI Agent 设计。Agent 可通过以下命令自描述接口，无需硬编码参数：
 
 ```bash
-easykol schema --all      # 完整命令树
-easykol schema search-v2  # 单个命令的参数
-easykol exit-codes        # 退出码含义
+easykol schema --compact               # 精简命令目录（省 Token）
+easykol schema --compact --filter mail # 按关键字筛选命令
+easykol schema --all                   # 完整命令与参数树
+easykol schema search-v2               # 单个命令的参数
+easykol exit-codes                     # 退出码含义
 ```
+
+也可在支持 Streamable HTTP MCP 的客户端（Claude、Cursor、Codex、VS Code 等）零安装直连 **`https://app.easykol.com/mcp`**（支持 OAuth 2.1 PKCE 或 API Key，详见 [`skills/easykol/references/mcp-server.md`](../skills/easykol/references/mcp-server.md)）。
 
 ## V2 搜索模式
 

@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.6";
+var CLI_VERSION = "0.9.7";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -1031,6 +1031,13 @@ function parseTargetMarket(raw) {
   }
   return clean;
 }
+function parseTikTokVideoIdOrUrl(raw) {
+  const trimmed = raw.trim();
+  if (/^[0-9]{6,25}$/.test(trimmed)) return { videoId: trimmed };
+  const m = trimmed.match(/tiktok\.com\/.*\/(?:video|photo)\/([0-9]{6,25})(?:[/?#]|$)/i);
+  if (m?.[1]) return { videoId: m[1], videoUrl: trimmed };
+  fail(EXIT.PARAMS, "--video-id must be a numeric TikTok video ID or full tiktok.com/@user/video/<id> URL");
+}
 function parseCommentPlatform(raw) {
   const up = String(raw ?? "").trim().toUpperCase();
   if (up === "TIKTOK" || up === "YOUTUBE" || up === "INSTAGRAM") return up;
@@ -1227,12 +1234,11 @@ var CAMPAIGN_OPS_COMMANDS = [
     summary: "Read TikTok video commenter country distribution status and unlocked regional shares",
     billing: "free (0 AI credits)",
     options: [
-      { flags: "--video-id <id>", description: "numeric TikTok video ID (required)" },
+      { flags: "--video-id <id>", description: "numeric TikTok video ID or full tiktok.com/@user/video/<id> URL (required)" },
       { flags: "--request-id <hex>", description: "optional 64-char analysisRequestId" }
     ],
     async run(opts) {
-      const videoId = required(opts.videoId, "--video-id").trim();
-      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, "--video-id must be a numeric TikTok video ID");
+      const { videoId } = parseTikTokVideoIdOrUrl(required(opts.videoId, "--video-id"));
       emit(await apiRequest({
         path: "/video-comments/tiktok-country",
         query: { videoId, analysisRequestId: opts.requestId }
@@ -1244,26 +1250,28 @@ var CAMPAIGN_OPS_COMMANDS = [
     summary: "Unlock TikTok video commenter country distribution in batches of 100 commenters",
     billing: "1.0 AI credit per batch of 100 commenters",
     options: [
-      { flags: "--video-id <id>", description: "numeric TikTok video ID (required)" },
+      { flags: "--video-id <id>", description: "numeric TikTok video ID or full tiktok.com/@user/video/<id> URL (required)" },
       { flags: "--url <url>", description: "optional full TikTok video URL" },
       { flags: "--batches <n>", description: "number of 100-commenter batches to unlock, 1\u20135 (default 1)" },
       { flags: "--expected-unlocked-count <n>", description: "optional displayed unlockedCount guard" }
     ],
     async run(opts) {
-      const videoId = required(opts.videoId, "--video-id").trim();
-      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, "--video-id must be a numeric TikTok video ID");
+      const { videoId, videoUrl: derivedUrl } = parseTikTokVideoIdOrUrl(
+        required(opts.videoId, "--video-id")
+      );
       const batches = opts.batches === void 0 ? 1 : Number(opts.batches);
       if (!Number.isInteger(batches) || batches < 1 || batches > 5) {
         fail(EXIT.PARAMS, "--batches must be an integer between 1 and 5");
       }
       const expectedUnlockedCount = opts.expectedUnlockedCount === void 0 ? void 0 : Number(opts.expectedUnlockedCount);
+      const effectiveUrl = opts.url ? String(opts.url) : derivedUrl;
       emit(await apiRequest({
         method: "POST",
         path: "/video-comments/tiktok-country/unlock",
         body: {
           videoId,
           batches,
-          ...opts.url ? { videoUrl: String(opts.url) } : {},
+          ...effectiveUrl ? { videoUrl: effectiveUrl } : {},
           ...expectedUnlockedCount !== void 0 ? { expectedUnlockedCount } : {}
         },
         timeoutMs: 45e3
@@ -5211,10 +5219,21 @@ var SOCIAL_DATA_COMMANDS = [
       if (opts.target !== void 0) {
         const value = String(opts.target).trim();
         if (!value) fail(EXIT.PARAMS, "--target cannot be empty");
-        if (!route.targetField) {
+        if (route.path === "x/tweets") {
+          if (opts.ids !== void 0) {
+            fail(EXIT.PARAMS, "Pass either --target or --ids for x/tweets, not both");
+          }
+          const tweetIds = value.split(",").map((s) => s.trim()).filter(Boolean);
+          if (tweetIds.length < 1 || tweetIds.length > 10) {
+            fail(EXIT.PARAMS, "--target for x/tweets must contain 1 to 10 tweet IDs or status URLs");
+          }
+          body2.tweetIds = tweetIds;
+        } else if (!route.targetField) {
           fail(EXIT.PARAMS, `Endpoint ${route.path} does not accept --target; use --ids or --body`);
-        }
-        if (route.path === "threads/post" && opts.code !== void 0) {
+        } else if (route.path === "reddit/posts" && (/^\/?r\/[A-Za-z0-9_]+\/?$/i.test(value) || /reddit\.com\/r\/([A-Za-z0-9_]+)/i.test(value))) {
+          const m = value.match(/reddit\.com\/r\/([A-Za-z0-9_]+)/i);
+          body2.subreddit = m?.[1] ?? value.replace(/^\/?r\//i, "").replace(/\/+$/, "");
+        } else if (route.path === "threads/post" && opts.code !== void 0) {
           body2.username = value;
         } else {
           body2[route.targetField] = value;

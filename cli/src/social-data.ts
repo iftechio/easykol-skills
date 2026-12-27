@@ -131,10 +131,27 @@ export const SOCIAL_DATA_COMMANDS: CommandDef[] = [
       if (opts.target !== undefined) {
         const value = String(opts.target).trim()
         if (!value) fail(EXIT.PARAMS, '--target cannot be empty')
-        if (!route.targetField) {
+        if (route.path === 'x/tweets') {
+          if (opts.ids !== undefined) {
+            fail(EXIT.PARAMS, 'Pass either --target or --ids for x/tweets, not both')
+          }
+          const tweetIds = value
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+          if (tweetIds.length < 1 || tweetIds.length > 10) {
+            fail(EXIT.PARAMS, '--target for x/tweets must contain 1 to 10 tweet IDs or status URLs')
+          }
+          body.tweetIds = tweetIds
+        } else if (!route.targetField) {
           fail(EXIT.PARAMS, `Endpoint ${route.path} does not accept --target; use --ids or --body`)
-        }
-        if (route.path === 'threads/post' && opts.code !== undefined) {
+        } else if (
+          route.path === 'reddit/posts' &&
+          (/^\/?r\/[A-Za-z0-9_]+\/?$/i.test(value) || /reddit\.com\/r\/([A-Za-z0-9_]+)/i.test(value))
+        ) {
+          const m = value.match(/reddit\.com\/r\/([A-Za-z0-9_]+)/i)
+          body.subreddit = m?.[1] ?? value.replace(/^\/?r\//i, '').replace(/\/+$/, '')
+        } else if (route.path === 'threads/post' && opts.code !== undefined) {
           body.username = value
         } else {
           body[route.targetField] = value

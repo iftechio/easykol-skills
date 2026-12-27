@@ -57,8 +57,17 @@ test('social-data and social-data-limits run without a paid budget across 8 plat
   const xTweets = JSON.parse((await run(['social-data', '--endpoint', '/external/v1/data/x/tweets', '--ids', '111,222'])).stdout).data
   assert.deepEqual(xTweets.echoedBody, { tweetIds: ['111', '222'] })
 
+  const xTweetsTarget = JSON.parse((await run(['social-data', '--endpoint', 'x/tweets', '--target', 'https://x.com/demo/status/1891234567890'])).stdout).data
+  assert.deepEqual(xTweetsTarget.echoedBody, { tweetIds: ['https://x.com/demo/status/1891234567890'] })
+
   const reddit = JSON.parse((await run(['social-data', '--endpoint', 'reddit/posts', '--subreddit', 'r/SaaS', '--sort', 'new', '--limit', '5'])).stdout).data
   assert.deepEqual(reddit.echoedBody, { subreddit: 'SaaS', sort: 'new', limit: 5 })
+
+  const redditSubUrl = JSON.parse((await run(['social-data', '--endpoint', 'reddit/posts', '--target', 'https://www.reddit.com/r/ChatGPT/'])).stdout).data
+  assert.deepEqual(redditSubUrl.echoedBody, { subreddit: 'ChatGPT' })
+
+  const ttGeo = JSON.parse((await run(['tiktok-comment-country', '--video-id', 'https://www.tiktok.com/@creator/video/7382910293847102938?is_from_webapp=1'])).stdout).data
+  assert.equal(ttGeo.echoedPath, '/external/v1/video-comments/tiktok-country?videoId=7382910293847102938')
 
   const li = JSON.parse((await run(['social-data', '--endpoint', 'linkedin/company', '--target', 'example-co'])).stdout).data
   assert.deepEqual(li.echoedBody, { companySlug: 'example-co' })

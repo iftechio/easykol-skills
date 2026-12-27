@@ -22,12 +22,18 @@ Two authentication modes are supported on the same `/mcp` endpoint:
    Configure directly in headless or scripted MCP clients. Keep keys out of
    prompts, source files, and chat output.
 
-## Protocol capabilities & zero-credit MCP resources
+## Protocol capabilities, prompts & zero-credit MCP resources
 
 - **Protocol negotiation & JSON-RPC 2.0 batches**: Supports MCP protocol versions
   `2024-11-05`, `2025-03-26`, and `2025-06-18`, JSON-RPC 2.0 batch request arrays,
-  `prompts/list`, and per-tool safety `annotations` (`title`, `readOnlyHint`,
-  `destructiveHint`, `idempotentHint`, `openWorldHint`) for safe IDE auto-approval.
+  `resources/templates/list`, `prompts/list` + `prompts/get`, and per-tool safety
+  `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`,
+  `openWorldHint`) for safe IDE auto-approval.
+- **Built-in workflow prompts (`prompts/list`, `prompts/get`)**:
+  - `discover_and_vet_creators` — two-pass creator discovery, viral outlier check, and 0.1-credit batch audience vetting
+  - `competitor_sponsorship_teardown` — competitor brand/domain sponsorship & verified contact teardown
+  - `viral_outlier_and_comment_audit` — creator/video viral outlier & buyer pain-point comment audit
+  - `outreach_campaign_workflow` — pre-send deliverability check, UTM short links, and user-confirmed send SOP
 - **Zero-credit MCP resources (`resources/list`, `resources/read`)**:
   - `easykol://pricing/credits` — complete AI credit rate card & 0-credit tools
   - `easykol://taxonomy/search-filters` — V2 search modes, country/language codes, and 2x advanced persona filters

@@ -127,6 +127,14 @@ function parseTargetMarket(raw?: string): string {
   return clean
 }
 
+function parseTikTokVideoIdOrUrl(raw: string): { videoId: string; videoUrl?: string } {
+  const trimmed = raw.trim()
+  if (/^[0-9]{6,25}$/.test(trimmed)) return { videoId: trimmed }
+  const m = trimmed.match(/tiktok\.com\/.*\/(?:video|photo)\/([0-9]{6,25})(?:[/?#]|$)/i)
+  if (m?.[1]) return { videoId: m[1], videoUrl: trimmed }
+  fail(EXIT.PARAMS, '--video-id must be a numeric TikTok video ID or full tiktok.com/@user/video/<id> URL')
+}
+
 function parseCommentPlatform(raw?: string): 'TIKTOK' | 'YOUTUBE' | 'INSTAGRAM' {
   const up = String(raw ?? '').trim().toUpperCase()
   if (up === 'TIKTOK' || up === 'YOUTUBE' || up === 'INSTAGRAM') return up
@@ -328,12 +336,11 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
     summary: 'Read TikTok video commenter country distribution status and unlocked regional shares',
     billing: 'free (0 AI credits)',
     options: [
-      { flags: '--video-id <id>', description: 'numeric TikTok video ID (required)' },
+      { flags: '--video-id <id>', description: 'numeric TikTok video ID or full tiktok.com/@user/video/<id> URL (required)' },
       { flags: '--request-id <hex>', description: 'optional 64-char analysisRequestId' },
     ],
     async run(opts) {
-      const videoId = required<string>(opts.videoId, '--video-id').trim()
-      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, '--video-id must be a numeric TikTok video ID')
+      const { videoId } = parseTikTokVideoIdOrUrl(required<string>(opts.videoId, '--video-id'))
       emit(await apiRequest({
         path: '/video-comments/tiktok-country',
         query: { videoId, analysisRequestId: opts.requestId },
@@ -345,27 +352,29 @@ export const CAMPAIGN_OPS_COMMANDS: CommandDef[] = [
     summary: 'Unlock TikTok video commenter country distribution in batches of 100 commenters',
     billing: '1.0 AI credit per batch of 100 commenters',
     options: [
-      { flags: '--video-id <id>', description: 'numeric TikTok video ID (required)' },
+      { flags: '--video-id <id>', description: 'numeric TikTok video ID or full tiktok.com/@user/video/<id> URL (required)' },
       { flags: '--url <url>', description: 'optional full TikTok video URL' },
       { flags: '--batches <n>', description: 'number of 100-commenter batches to unlock, 1–5 (default 1)' },
       { flags: '--expected-unlocked-count <n>', description: 'optional displayed unlockedCount guard' },
     ],
     async run(opts) {
-      const videoId = required<string>(opts.videoId, '--video-id').trim()
-      if (!/^[0-9]{6,25}$/.test(videoId)) fail(EXIT.PARAMS, '--video-id must be a numeric TikTok video ID')
+      const { videoId, videoUrl: derivedUrl } = parseTikTokVideoIdOrUrl(
+        required<string>(opts.videoId, '--video-id'),
+      )
       const batches = opts.batches === undefined ? 1 : Number(opts.batches)
       if (!Number.isInteger(batches) || batches < 1 || batches > 5) {
         fail(EXIT.PARAMS, '--batches must be an integer between 1 and 5')
       }
       const expectedUnlockedCount =
         opts.expectedUnlockedCount === undefined ? undefined : Number(opts.expectedUnlockedCount)
+      const effectiveUrl = opts.url ? String(opts.url) : derivedUrl
       emit(await apiRequest({
         method: 'POST',
         path: '/video-comments/tiktok-country/unlock',
         body: {
           videoId,
           batches,
-          ...(opts.url ? { videoUrl: String(opts.url) } : {}),
+          ...(effectiveUrl ? { videoUrl: effectiveUrl } : {}),
           ...(expectedUnlockedCount !== undefined ? { expectedUnlockedCount } : {}),
         },
         timeoutMs: 45_000,

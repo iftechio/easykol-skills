@@ -551,4 +551,17 @@ test('v0.9.5 local file bounds, strict --timeout validation, and canonical quota
   })
   assert.equal(quotaErr.code, 3)
   assert.equal(JSON.parse(quotaErr.stdout).action.url, `${base}/settings/quotaQuery`)
+
+  // 4. Plugin manifests point to live https://easykol.com/skill-api (never 404 /skills)
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+  for (const rel of [
+    '.claude-plugin/marketplace.json',
+    '.codex-plugin/plugin.json',
+    '.cursor-plugin/plugin.json',
+    'plugins/easykol/.claude-plugin/plugin.json',
+  ]) {
+    const manifest = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'))
+    const url = manifest.homepage ?? manifest.owner?.url
+    assert.equal(url, 'https://easykol.com/skill-api', `Unexpected manifest URL in ${rel}: ${url}`)
+  }
 })

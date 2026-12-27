@@ -2,17 +2,17 @@
   "name": "easykol",
   "owner": {
     "name": "EasyKOL",
-    "url": "https://easykol.com/skills"
+    "url": "https://easykol.com/skill-api"
   },
   "metadata": {
-    "version": "0.9.5",
+    "version": "0.9.6",
     "pluginRoot": "./plugins",
     "description": "EasyKOL creator marketing, discovery, X/Twitter search, 8-platform free social data API, Remote MCP, and full mailbox outreach skill"
   },
   "plugins": [
     {
       "name": "easykol",
-      "version": "0.9.5",
+      "version": "0.9.6",
       "source": "./plugins/easykol"
     }
   ]

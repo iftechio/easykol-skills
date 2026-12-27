@@ -20,6 +20,27 @@ for (const cmd of commands) {
   )
 }
 
+function suggestCommands(input: string): string[] {
+  const needle = input.toLowerCase().trim()
+  if (!needle) return []
+  const parts = needle.split(/[-_]+/).filter((p) => p.length >= 2)
+  return commands
+    .map((c) => {
+      const name = c.name.toLowerCase()
+      let score = 0
+      if (name.includes(needle) || needle.includes(name)) score += 5
+      for (const part of parts) {
+        if (name.includes(part)) score += 2
+        else if (c.summary.toLowerCase().includes(part)) score += 1
+      }
+      return { name: c.name, score }
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, 5)
+    .map((item) => item.name)
+}
+
 // schema — self-description so the agent never has to memorize parameters
 program
   .command('schema [command]')
@@ -33,7 +54,11 @@ program
       : describe
     if (command) {
       const found = commands.find((d) => d.name === command)
-      if (!found) fail(EXIT.PARAMS, `Unknown command: ${command}`)
+      if (!found) {
+        const hints = suggestCommands(command)
+        const suffix = hints.length ? `; closest commands: ${hints.join(', ')}` : ''
+        fail(EXIT.PARAMS, `Unknown command: ${command}${suffix}`)
+      }
       emit(format(found))
       return
     }

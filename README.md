@@ -1,25 +1,27 @@
 # EasyKOL Skills
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
-[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Installer_Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#platform-support)
 
 **English** | [简体中文](README.zh-CN.md)
 
-## Start with Remote MCP
+## Recommended setup for Skill and MCP
 
-Add **`https://app.easykol.com/mcp`** as a remote HTTP server and sign in with OAuth in your browser. No API key or local install is required for this connection. Keep existing scripts and keys in place.
-
-For the Skill and remote configuration together, use Node.js 20+ and run:
+Run this in a terminal with Node.js 20+ to detect Codex, Claude Code and Cursor, install the EasyKOL Skill and configure Remote MCP.
 
 ```sh
-npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+npx -y easykol-agent@latest setup
 ```
 
-The installer detects Codex, Claude Code and Cursor. Add `--clients codex,claude,cursor` to select targets or `--dry-run` to preview. Existing entries and manually installed Skills are preserved. Replace `setup` with `status --json` to inspect discovery and local files, `prepare --json` to update unchanged managed Skills without downgrading, or `uninstall` to remove only managed items. Updates use the version of the package you run. This does not sign out of your account.
+Reload the client and follow the browser prompts to sign in with OAuth. No API key is required. In Codex, run `codex mcp login easykol`. Ask your agent to check the workspace and balance with `list_workspaces` and `get_quota`, then try a free public profile lookup with `query_social_data`.
 
-Finish sign-in in your client (Codex: `codex mcp login easykol`), then reload its tools. Ask it to show your workspace and balance using `list_workspaces` and `get_quota`. For a first free query, ask for a public profile through `query_social_data`. [WorkBuddy and other clients](skills/easykol/references/mcp-server.md#first-connection) can add the URL directly.
+**Already connected?** No migration is needed. The installer preserves existing entries and manually installed Skills. You can keep your [original installation method](#installation) and [API key scripts](#runtime-and-credentials).
+
+<a id="start-with-remote-mcp"></a>
+
+**MCP only** — Add **`https://app.easykol.com/mcp`** as a remote HTTP server in [WorkBuddy or another MCP client](skills/easykol/references/mcp-server.md#first-connection) and sign in through your browser. This works without a local install.
 
 The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, competitor research, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, Instagram, and X (Twitter)**, plus **0-credit public social data across 8 platforms** (**YouTube, TikTok, Instagram, X, Threads, Reddit, Facebook, LinkedIn**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
 
@@ -206,7 +208,21 @@ See [`skills/easykol/references/platform-support.md`](skills/easykol/references/
 
 ## Installation
 
-Install directly from GitHub using [`npx skills`](https://skills.sh/) or the Claude Code plugin marketplace.
+**Recommended for Skill and Remote MCP** (Node.js 20+)
+
+```sh
+npx -y easykol-agent@latest setup
+```
+
+Append `--clients codex,claude,cursor` to select clients or `--dry-run` to preview. Replace `setup` with `status --json` to inspect discovery and local files, `prepare --json` to update unchanged managed Skills without downgrading, or `uninstall` to remove only managed items and stay signed in.
+
+If you use GitHub as your source, the original command still works.
+
+```sh
+npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+```
+
+Use [`npx skills`](https://skills.sh/) to install just the Skill from GitHub. The Claude Code marketplace plugin also includes the EasyKOL MCP server configuration.
 
 ### Option 1: `npx skills` CLI
 
@@ -243,9 +259,9 @@ claude plugin install easykol@easykol
 
 ### Updating
 
-Re-run the install command from the same GitHub source to update `SKILL.md`, all `references/`, and the bundled `scripts/api.cjs` together.
+For npm-managed installs, run `npx -y easykol-agent@latest prepare --json`. For manual installs, re-run the install command from the same GitHub source to update `SKILL.md`, all `references/`, and the bundled `scripts/api.cjs` together.
 
-> **Host Requirement:** Works in agentic environments with local shell and Node.js 18.3+ access (Claude Code, Codex, Cursor, etc.). Browser-only chat environments without Node.js cannot execute the bundled API script.
+> The **bundled API script** runs in agentic environments with local shell and Node.js 18.3+ access (Claude Code, Codex, Cursor, etc.). Browser-only chat environments without Node.js cannot execute the bundled API script.
 
 ---
 

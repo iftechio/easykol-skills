@@ -1,25 +1,27 @@
 # EasyKOL Skills
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
-[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Installer_Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#平台支持矩阵)
 
 [English](README.md) | **简体中文**
 
-## 首选 OAuth 直连
+## 推荐安装 Skill 和 MCP
 
-在客户端添加远程 HTTP MCP 地址 **`https://app.easykol.com/mcp`**，按提示在浏览器登录。直连无需安装或填写 API Key。原有脚本和密钥可以继续使用。
-
-如需同时安装 Skill 和远程连接，请用 Node.js 20+ 运行一条命令。
+在终端运行以下命令（Node.js 20+），自动识别 Codex、Claude Code 和 Cursor，安装 EasyKOL Skill 并配置远程 MCP。
 
 ```sh
-npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+npx -y easykol-agent@latest setup
 ```
 
-自动检测 Codex、Claude Code 和 Cursor。可加 `--clients codex,claude,cursor` 选择目标，或加 `--dry-run` 预览。已有同名连接和手工安装的 Skill 会保留。将命令末尾的 `setup` 换成 `status --json` 检查本机文件和授权服务，换成 `prepare --json` 按当前安装包更新托管的 Skill，跳过手工修改且不降级。使用 `uninstall` 只移除托管项，保留原有账号登录。
+重新加载客户端，按提示在浏览器完成 OAuth 登录，无需填写 API Key。Codex 可运行 `codex mcp login easykol`。请 AI 用 `list_workspaces` 和 `get_quota` 核对工作区及余额，再用 `query_social_data` 免费查看指定公开账号。
 
-安装后在客户端完成登录并重新加载工具。Codex 可执行 `codex mcp login easykol`。WorkBuddy 请在应用内「连接器 → 自定义连接器 → 添加 MCP」填写上面的地址。请 AI 使用 `list_workspaces` 和 `get_quota` 核对工作区及余额，再用 `query_social_data` 免费查看指定公开账号。
+**已接入的用户无需迁移。** 安装器保留已有同名连接和手工安装的 Skill。你可以继续使用[原来的安装方式](#快速安装)和 [API Key 脚本](#运行环境与凭据配置)。
+
+<a id="首选-oauth-直连"></a>
+
+**只连接 MCP** 时，在客户端添加远程 HTTP 地址 **`https://app.easykol.com/mcp`**，按提示登录即可，无需本地安装。WorkBuddy 用户可在「连接器 → 自定义连接器 → 添加 MCP」填写该地址。
 
 **[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram、X (Twitter)** 达人发现、按竞品反查、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填，并内置 **8 平台 0 积分免费社媒基础数据 API**（**YouTube、TikTok、Instagram、X、Threads、Reddit、Facebook、LinkedIn**）。
 
@@ -205,7 +207,21 @@ npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/mai
 
 ## 快速安装
 
-仅安装 Skill 可使用 [`npx skills`](https://skills.sh/) 或 Claude Code 插件市场直接从 GitHub 安装。
+**推荐同时安装 Skill 和远程 MCP**（Node.js 20+）
+
+```sh
+npx -y easykol-agent@latest setup
+```
+
+可加 `--clients codex,claude,cursor` 选择目标，或加 `--dry-run` 预览。把 `setup` 换成 `status --json` 检查本机文件和授权服务，换成 `prepare --json` 更新由安装器管理的 Skill，跳过手工修改且不降级。`uninstall` 只移除托管项，保留账号登录。
+
+如果使用 GitHub 源，也可以运行原来的安装命令。
+
+```sh
+npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+```
+
+如果只需要 Skill，可以用 [`npx skills`](https://skills.sh/) 从 GitHub 安装。Claude Code 插件市场版本还包含 EasyKOL MCP 连接配置。
 
 ### 方式一：`npx skills` CLI
 
@@ -242,9 +258,9 @@ claude plugin install easykol@easykol
 
 ### 更新技能
 
-从同一 GitHub 源重新执行安装命令即可同步更新 `SKILL.md`、全部参考文档和内置 `scripts/api.cjs`。
+使用 npm 安装的用户请运行 `npx -y easykol-agent@latest prepare --json`。手工安装的用户从同一 GitHub 源重新执行安装命令即可同步更新 `SKILL.md`、全部参考文档和内置 `scripts/api.cjs`。
 
-> **运行环境要求**：需要支持本地命令执行且安装有 Node.js 18.3+ 的 Agent 环境（如 Claude Code、Codex、Cursor 等）；无法执行 Node.js 的纯网页对话环境暂不支持 API 脚本调用。
+> **内置 API 脚本**需要支持本地命令执行且安装有 Node.js 18.3+ 的 Agent 环境（如 Claude Code、Codex、Cursor 等）；无法执行 Node.js 的纯网页对话环境暂不支持 API 脚本调用。
 
 ---
 

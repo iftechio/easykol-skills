@@ -7,9 +7,23 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+## Start with Remote MCP
+
+Add **`https://app.easykol.com/mcp`** as a remote HTTP server and sign in with OAuth in your browser. No API key or local install is required for this connection. Keep existing scripts and keys in place.
+
+For the Skill and remote configuration together, use Node.js 20+ and run:
+
+```sh
+npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+```
+
+The installer detects Codex, Claude Code and Cursor. Add `--clients codex,claude,cursor` to select targets or `--dry-run` to preview. Existing entries and manually installed Skills are preserved. Replace `setup` with `status --json` to inspect discovery and local files, `prepare --json` to update unchanged managed Skills without downgrading, or `uninstall` to remove only managed items. Updates use the version of the package you run. This does not sign out of your account.
+
+Finish sign-in in your client (Codex: `codex mcp login easykol`), then reload its tools. Ask it to show your workspace and balance using `list_workspaces` and `get_quota`. For a first free query, ask for a public profile through `query_social_data`. [WorkBuddy and other clients](skills/easykol/references/mcp-server.md#first-connection) can add the URL directly.
+
 The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, competitor research, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, Instagram, and X (Twitter)**, plus **0-credit public social data across 8 platforms** (**YouTube, TikTok, Instagram, X, Threads, Reddit, Facebook, LinkedIn**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
 
-Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
+Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, uses available MCP tools or the bundled script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
 
 [What You Can Do](#what-you-can-do) · [How It Works](#how-it-works) · [Example Prompts](#example-prompts) · [Installation](#installation) · [Runtime and Credentials](#runtime-and-credentials) · [Platform Support](#platform-support) · [Credits and Safeguards](#credits-and-safeguards) · [Skill Architecture](#skill-architecture) · [Development](#development)
 
@@ -194,7 +208,7 @@ See [`skills/easykol/references/platform-support.md`](skills/easykol/references/
 
 Install directly from GitHub using [`npx skills`](https://skills.sh/) or the Claude Code plugin marketplace.
 
-### Option 1: `npx skills` CLI (Recommended)
+### Option 1: `npx skills` CLI
 
 #### Claude Code
 
@@ -237,9 +251,11 @@ Re-run the install command from the same GitHub source to update `SKILL.md`, all
 
 ## Runtime and Credentials
 
+The following setup applies only to the script fallback.
+
 Install the Skill only. It ships [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs), a self-contained, zero-dependency API transport requiring only **Node.js 18.3+**. No global `easykol` command, npm package installation, npm publication, or npm login is needed.
 
-### Setup
+### Script fallback without MCP
 
 1. **Get your EasyKOL API Key** from [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery).
 2. **Ask your agent to configure credentials** (or run the bundled script yourself). Existing `~/.easykol/config.json` (or `EASYKOL_CONFIG_DIR`) credentials and saved search journals are automatically reused:

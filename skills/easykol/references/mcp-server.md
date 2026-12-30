@@ -4,6 +4,21 @@ EasyKOL hosts a Streamable HTTP MCP Server at **`https://app.easykol.com/mcp`**
 so MCP-compatible clients (Claude, ChatGPT, Cursor, Codex, VS Code, Antigravity)
 can connect directly with zero local CLI installation.
 
+## First connection
+
+Add the HTTP URL above to Codex, Claude Code or Cursor. For WorkBuddy use
+Connectors → Custom connector → Add MCP in the app. Select OAuth and complete
+the browser prompt. In Codex run `codex mcp login easykol` for an entry named
+`easykol`. Reload the tools, then check `list_workspaces` and `get_quota`. A
+reachable discovery URL alone does not mean the client is signed in. Free
+accounts should try `social_data_limits` and `query_social_data` before any
+member-only workflows.
+
+For an installer-managed copy, run the original install command with
+`prepare --json` in place of `setup` to update only managed Skill files.
+When updated, reread SKILL.md. On failure keep the existing installation.
+Plugin and manual installations keep their original update mechanism.
+
 ## Discovery & authentication
 
 The server publishes standard RFC 9728 / RFC 8414 / RFC 7591 / RFC 7009 OAuth 2.1 metadata:
@@ -59,6 +74,12 @@ Two authentication modes are supported on the same `/mcp` endpoint:
 
 - Pass `budgetId` inside billable tool arguments (or `X-EasyKOL-Budget-Id` HTTP header) after running
   `start_budget` with the user's explicit AI credit cap.
-- Every destructive or outbound write (`mail_send_single`, `mail_send_bulk_batch`,
-  `mail_cancel_plan`, `mail_delete_draft`, `delete_favorite_project`) enforces
-  explicit confirmation flags and must only run after user approval.
+- Send only the final approved content. Use boolean `confirmSend: true` for
+  `mail_send_single`, `confirmBulkSend: true` for `mail_send_bulk_batch`,
+  `confirmCancel: true` for `mail_cancel_plan`, `confirmClear: true` for
+  `clear_exclude_list` and `confirmDelete: true` for `mail_delete_draft`,
+  `delete_favorite_project` and `delete_short_link`. Never assume confirmation.
+- Bind a new UUID `requestId` to each approved send. Older callers omitting
+  it can receive the earlier receipt for identical content. If the result is
+  uncertain, check `mail_list_sent_records` (single) or `mail_get_batch_receipt`
+  (bulk) by requestId. Do not automatically send again or generate a new ID.

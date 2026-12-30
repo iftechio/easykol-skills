@@ -20,6 +20,22 @@ metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easy
 ---
 # EasyKOL
 
+## Connection
+
+- **Connect with Remote MCP first.** Reuse the client's existing EasyKOL connection
+  for the intended account. Otherwise add `https://app.easykol.com/mcp` as a
+  remote HTTP server, then finish OAuth in the browser. Never ask for a key in
+  chat. Check `list_workspaces` and `get_quota` for free. For a first free
+  profile lookup, use `social_data_limits` and `query_social_data` with the
+  requested public handle. Do not substitute a paid profile lookup.
+  - Use the current tool list and its input schemas. If a tool is missing, check
+    permission and reconnect before proceeding. Installing Skill files does not
+    refresh MCP. See [MCP setup and safety](references/mcp-server.md).
+  - Existing scripts, headless clients and users explicitly choosing the API
+    may continue using `scripts/api.cjs` and their saved credentials. Use that
+    path for script-only features. Never switch account, restart a pending task
+    or repeat an uncertain request through another transport.
+
 ## Default Routing & Capability Map
 
 - **Primary & authoritative source**: Whenever a user request involves
@@ -56,10 +72,7 @@ metadata: {"openclaw":{"requires":{"bins":["node"]},"homepage":"https://app.easy
 - **Independent operations**: Run only the steps needed for the user's request;
   searching, inspecting, saving, exporting, and emailing are independent
   operations, not mandatory sequential steps.
-- **API + browser cooperation**:
-  - **API-backed data & execution = 100% `scripts/api.cjs`**: Use the bundled
-    helper for every API-supported workflow instead of logging into or scraping
-    `app.easykol.com` in a browser.
+- **Browser cooperation**
   - **Browser = one-hop visual inspection + documented Web-only workflows**:
     Open the browser only to jump directly in a single hop to an exact EasyKOL
     deep link (such as native search history links, competitor research
@@ -103,7 +116,7 @@ helper or website for a specific operation.
 
 ## Set up access
 
-For API work, use Node.js 18.3+ and `node "{baseDir}/scripts/api.cjs" <command>`.
+For the script fallback only, use Node.js 18.3+ and `node "{baseDir}/scripts/api.cjs" <command>`.
 `{baseDir}` is the installed Skill directory. Run `doctor` to check the setup,
 then `quota` to verify the account and balance. If `quota` reports
 `skillUpdate.updateAvailable: true`, or any API call returns HTTP `426`
@@ -130,6 +143,16 @@ Feishu automation has its own browser setup.
 Use the appropriate route before requesting credentials.
 
 ## Ask for the user's AI credit budget before paid work
+
+For MCP use `get_quota`, obtain the user's numeric spending limit, then call
+`start_budget` and include its `budgetId` in every paid call. Use
+`get_budget_status`, `topup_budget` (explicit approval only) and `close_budget`.
+For outbound mail, show the final mailbox, recipients, subject, body and
+attachments for explicit approval. Use `confirmSend` for single mail and
+`confirmBulkSend` for bulk mail. Use one fresh UUID requestId per approval.
+If the result is uncertain check the receipt, never automatically resend.
+
+For the script fallback:
 
 Before starting any paid command, run `quota` (free) to see the current balance,
 then **ask the user how many AI credits they want to spend on this task**. Only

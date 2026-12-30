@@ -7,9 +7,23 @@
 
 [English](README.md) | **简体中文**
 
+## 首选 OAuth 直连
+
+在客户端添加远程 HTTP MCP 地址 **`https://app.easykol.com/mcp`**，按提示在浏览器登录。直连无需安装或填写 API Key。原有脚本和密钥可以继续使用。
+
+如需同时安装 Skill 和远程连接，请用 Node.js 20+ 运行一条命令。
+
+```sh
+npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
+```
+
+自动检测 Codex、Claude Code 和 Cursor。可加 `--clients codex,claude,cursor` 选择目标，或加 `--dry-run` 预览。已有同名连接和手工安装的 Skill 会保留。将命令末尾的 `setup` 换成 `status --json` 检查本机文件和授权服务，换成 `prepare --json` 按当前安装包更新托管的 Skill，跳过手工修改且不降级。使用 `uninstall` 只移除托管项，保留原有账号登录。
+
+安装后在客户端完成登录并重新加载工具。Codex 可执行 `codex mcp login easykol`。WorkBuddy 请在应用内「连接器 → 自定义连接器 → 添加 MCP」填写上面的地址。请 AI 使用 `list_workspaces` 和 `get_quota` 核对工作区及余额，再用 `query_social_data` 免费查看指定公开账号。
+
 **[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram、X (Twitter)** 达人发现、按竞品反查、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填，并内置 **8 平台 0 积分免费社媒基础数据 API**（**YouTube、TikTok、Instagram、X、Threads、Reddit、Facebook、LinkedIn**）。
 
-专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
+专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、优先通过 MCP 查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
 
 [核心能力](#核心能力) · [工作原理](#工作原理) · [常用指令示例](#常用指令示例) · [快速安装](#快速安装) · [运行环境与凭据配置](#运行环境与凭据配置) · [平台支持矩阵](#平台支持矩阵) · [计费与安全护栏](#计费与安全护栏) · [技能架构](#技能架构) · [二次开发](#二次开发)
 
@@ -191,9 +205,9 @@
 
 ## 快速安装
 
-推荐使用 [`npx skills`](https://skills.sh/) 或 Claude Code 插件市场直接从 GitHub 安装。
+仅安装 Skill 可使用 [`npx skills`](https://skills.sh/) 或 Claude Code 插件市场直接从 GitHub 安装。
 
-### 方式一：`npx skills` CLI（推荐）
+### 方式一：`npx skills` CLI
 
 #### Claude Code
 
@@ -236,9 +250,11 @@ claude plugin install easykol@easykol
 
 ## 运行环境与凭据配置
 
+以下步骤仅用于脚本调用。
+
 仅安装本 Skill 即可使用。技能内置独立脚本 [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs)，只需 **Node.js 18.3+**，无需全局安装 `easykol` CLI，无需 npm 发布或登录 npm。
 
-### 首次配置
+### 无 MCP 时配置脚本
 
 1. **获取 EasyKOL API Key**：前往 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery) 生成个人 API Key。
 2. **安全写入凭据**：可让 Agent 读取已安装的 `SKILL.md` 协助配置，或手动通过标准输入写入（已有的 `~/.easykol/config.json` 与历史搜索日志会自动复用）：

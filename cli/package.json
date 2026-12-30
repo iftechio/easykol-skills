@@ -1,6 +1,6 @@
 {
   "name": "@easykol/cli",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "description": "EasyKOL CLI \u2014 KOL discovery over the EasyKOL API (used by the easykol agent skill)",
   "bin": {
     "easykol": "dist/index.js"
@@ -15,7 +15,7 @@
     "build": "tsup",
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/check-public-files.mjs && npm run build && node --test test/*.test.mjs",
+    "test": "node scripts/check-public-files.mjs && npm run build && node --test test/*.test.mjs ../installer/test/*.test.mjs",
     "build:skill": "node scripts/build-skill.mjs",
     "test:skill": "node scripts/test-skill.mjs"
   },

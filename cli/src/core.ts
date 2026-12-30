@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.7'
+export const CLI_VERSION = '0.9.8'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'

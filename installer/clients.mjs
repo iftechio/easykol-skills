@@ -62,7 +62,11 @@ export async function pluginState(root, client, config) {
 }
 
 const begin = '# BEGIN easykol-agent managed MCP'
-const block = [begin, '[mcp_servers.easykol]', 'url = "' + endpoint + '"', '# END easykol-agent managed MCP'].join('\n')
+export const legacyEndpoints = ['https://app.easykol.com/mcp']
+const managedEndpoints = [endpoint, ...legacyEndpoints]
+const codexBlock = url => [begin, '[mcp_servers.easykol]', 'url = "' + url + '"', '# END easykol-agent managed MCP'].join('\n')
+const block = codexBlock(endpoint)
+const jsonEntry = (client, url) => (client === 'claude' ? { type: 'http', url } : { url })
 const plain = v => v && typeof v === 'object' && !Array.isArray(v)
 
 // JSON.parse silently keeps the last duplicate key and rounds large integers.
@@ -89,27 +93,32 @@ function parseSettings(text) {
 function codexConflict(text) {
   return /(?:^|\n)\s*(?:\[{1,2}\s*)?["']?mcp_servers["']?\s*\.\s*["']?easykol["']?\s*(?:\]|\.|=)/i.test(text)
     || /(?:^|\n)\s*(?:["']?easykol["']?\s*(?:=|\.)|["']?mcp_servers["']?\s*=)/i.test(text)
-    || text.includes(endpoint)
+    || managedEndpoints.some(url => text.includes(url))
 }
 
 export function configPlan(client, raw, record, remove) {
   const text = raw ?? ''
   if (client === 'codex') {
-    const own = record?.owned && text.includes(block) && text.indexOf(begin) === text.lastIndexOf(begin)
-    if (own) {
-      const start = text.indexOf(block)
+    const matched = record?.owned && text.indexOf(begin) === text.lastIndexOf(begin)
+      ? managedEndpoints.map(url => ({ url, chunk: codexBlock(url) })).find(item => text.includes(item.chunk))
+      : null
+    if (matched) {
+      const start = text.indexOf(matched.chunk)
       const prefix = text.slice(0, start)
-      const suffix = text.slice(start + block.length)
+      const suffix = text.slice(start + matched.chunk.length)
       // A TOML table continues past the end comment until the next header.
       const first = suffix.split(/\r?\n/).map(line => line.trim()).find(line => line && !line.startsWith('#'))
       if ((prefix && !prefix.endsWith('\n')) || (suffix && !suffix.startsWith('\n')) ||
           (first && !first.startsWith('[')) || codexConflict(prefix + suffix)) {
         return { state: 'preserved' }
       }
-      if (!remove) return { state: 'managed' }
-      const tail = suffix.replace(/^\n/, '')
-      const rest = (record.separator && !tail ? prefix.slice(0, -1) : prefix) + tail
-      return { state: 'remove', next: record.created && !rest ? null : rest }
+      if (remove) {
+        const tail = suffix.replace(/^\n/, '')
+        const rest = (record.separator && !tail ? prefix.slice(0, -1) : prefix) + tail
+        return { state: 'remove', next: record.created && !rest ? null : rest }
+      }
+      if (matched.url === endpoint) return { state: 'managed' }
+      return { state: 'update', next: prefix + block + suffix, ownership: record }
     }
     if (text.includes(begin) || codexConflict(text)) return { state: 'preserved' }
     if (remove) return { state: 'absent' }
@@ -120,15 +129,22 @@ export function configPlan(client, raw, record, remove) {
   const obj = raw === null ? {} : parseSettings(text)
   if (!plain(obj) || (Object.hasOwn(obj, 'mcpServers') && !plain(obj.mcpServers))) throw new Error('Invalid MCP configuration')
   const servers = obj.mcpServers ?? {}
-  const entry = client === 'claude' ? { type: 'http', url: endpoint } : { url: endpoint }
-  if (record?.owned && isDeepStrictEqual(servers.easykol, entry)) {
-    if (!remove) return { state: 'managed' }
-    delete servers.easykol
-    if (record.newSection && !Object.keys(servers).length) delete obj.mcpServers
-    return { state: 'remove', next: record.created && !Object.keys(obj).length ? null : JSON.stringify(obj, null, 2) + '\n' }
+  const entry = jsonEntry(client, endpoint)
+  const matchedUrl = record?.owned
+    ? managedEndpoints.find(url => isDeepStrictEqual(servers.easykol, jsonEntry(client, url)))
+    : null
+  if (matchedUrl) {
+    if (remove) {
+      delete servers.easykol
+      if (record.newSection && !Object.keys(servers).length) delete obj.mcpServers
+      return { state: 'remove', next: record.created && !Object.keys(obj).length ? null : JSON.stringify(obj, null, 2) + '\n' }
+    }
+    if (matchedUrl === endpoint) return { state: 'managed' }
+    obj.mcpServers = { ...servers, easykol: entry }
+    return { state: 'update', next: JSON.stringify(obj, null, 2) + '\n', ownership: record }
   }
   if (Object.keys(servers).some(name => name.toLowerCase() === 'easykol') || Object.values(servers).some(server =>
-    typeof server?.url === 'string' && server.url.replace(/\/$/, '') === endpoint)) return { state: 'preserved' }
+    typeof server?.url === 'string' && managedEndpoints.includes(server.url.replace(/\/$/, '')))) return { state: 'preserved' }
   if (remove) return { state: 'absent' }
   const newSection = !obj.mcpServers
   obj.mcpServers = { ...servers, easykol: entry }

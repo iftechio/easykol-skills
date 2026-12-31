@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, rm, readFile, writeFile, symlink, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { clients, configPlan, locations, detect } from '../clients.mjs'
-import { install, version } from '../install.mjs'
+import { clients, configPlan, legacyEndpoints, locations, detect } from '../clients.mjs'
+import { companionSkills, install, version } from '../install.mjs'
 import { discover, endpoint } from '../discovery.mjs'
 
 const read = file => readFile(file, 'utf8')
@@ -34,7 +34,11 @@ for (const client of clients) {
     const record = (await json(manifest)).targets[client]
     assert.match(record.checksum, /^[a-f0-9]{64}$/)
     assert.equal(record.version, version)
+    assert.equal(Object.keys(record.companionSkills).length, companionSkills.length)
     assert.match(await read(join(skill, 'SKILL.md')), /OAuth/)
+    for (const name of companionSkills) {
+      assert.match(await read(join(dirname(skill), name, 'SKILL.md')), /^---/m)
+    }
     if (client === 'codex') assert.ok((await read(config)).includes(endpoint))
     else assert.equal((await json(config)).mcpServers.easykol.url, endpoint)
     assert.equal((await run('status', [client])).targets[0].mcp, 'managed')
@@ -43,6 +47,7 @@ for (const client of clients) {
     assert.equal((await run('uninstall')).updated, true)
     await missing(config)
     await missing(skill)
+    for (const name of companionSkills) await missing(join(dirname(skill), name))
     await missing(manifest)
     assert.equal((await run('uninstall')).updated, false)
   })
@@ -122,7 +127,58 @@ test('overlapping destinations roll back the first client on second write failur
   await assert.rejects(run('setup', ['codex', 'cursor'], { env }), /Concurrent Skill edit/)
   assert.equal(await read(config), 'model = "custom"')
   await missing(skill)
+  for (const name of companionSkills) await missing(join(dirname(skill), name))
   await missing(manifest)
+})
+
+test('upgrades 0.9.8 managed /mcp config to /mcp/core and installs companion skills while preserving custom edits', async t => {
+  const legacyUrl = legacyEndpoints[0]
+  for (const client of clients) {
+    const { run, home, manifest } = await fixture(t)
+    const { skill, config } = locations(home, client, {})
+    // Simulate a 0.9.8 installation (legacy /mcp URL, primary skill only, no companionSkills in manifest)
+    await run('setup', [client])
+    for (const name of companionSkills) await rm(join(dirname(skill), name), { recursive: true })
+    const saved = await json(manifest)
+    delete saved.targets[client].companionSkills
+    saved.targets[client].version = '0.9.8'
+    await put(manifest, JSON.stringify(saved, null, 2))
+    const legacyConfig = client === 'codex'
+      ? (await read(config)).replace(endpoint, legacyUrl)
+      : JSON.stringify({ mcpServers: { easykol: client === 'claude' ? { type: 'http', url: legacyUrl } : { url: legacyUrl } } }, null, 2) + '\n'
+    await put(config, legacyConfig)
+    // Pre-create one user-edited companion skill to confirm it is preserved
+    const manualCompanion = join(dirname(skill), companionSkills[0], 'SKILL.md')
+    await put(manualCompanion, 'custom user skill')
+
+    const res = await run('prepare', [client])
+    assert.equal(res.updated, true)
+    assert.equal(res.targets[0].mcp, 'update')
+    assert.equal(res.targets[0].skill, 'update')
+    if (client === 'codex') assert.ok((await read(config)).includes(endpoint))
+    else assert.equal((await json(config)).mcpServers.easykol.url, endpoint)
+    assert.equal(await read(manualCompanion), 'custom user skill')
+    for (const name of companionSkills.slice(1)) {
+      assert.match(await read(join(dirname(skill), name, 'SKILL.md')), /^---/m)
+    }
+    const updatedManifest = (await json(manifest)).targets[client]
+    assert.equal(updatedManifest.companionSkills[companionSkills[0]], undefined)
+    assert.equal(Object.keys(updatedManifest.companionSkills).length, companionSkills.length - 1)
+
+    // Uninstalling removes managed companions but keeps the user's edited companion
+    await run('uninstall', [client])
+    assert.equal(await read(manualCompanion), 'custom user skill')
+    for (const name of companionSkills.slice(1)) await missing(join(dirname(skill), name))
+  }
+})
+
+test('preserves unmanaged legacy /mcp entries without taking ownership', () => {
+  const legacyUrl = legacyEndpoints[0]
+  const codexManual = '[mcp_servers.custom]\nurl = "' + legacyUrl + '"\n'
+  assert.equal(configPlan('codex', codexManual).state, 'preserved')
+  const jsonManual = JSON.stringify({ mcpServers: { custom: { url: legacyUrl } } })
+  assert.equal(configPlan('cursor', jsonManual).state, 'preserved')
+  assert.equal(configPlan('claude', jsonManual).state, 'preserved')
 })
 
 test('do not follow a linked settings file or acquire another process lock', async t => {

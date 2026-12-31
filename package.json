@@ -1,11 +1,11 @@
 {
   "name": "easykol-agent",
-  "version": "0.10.0",
-  "description": "Connect EasyKOL Remote MCP and install the EasyKOL Skill for Codex, Claude Code or Cursor",
+  "version": "0.10.1",
+  "description": "Connect EasyKOL Remote MCP and install the EasyKOL Skills for Codex, Claude Code or Cursor",
   "license": "MIT",
   "repository": "github:iftechio/easykol-skills",
   "bin": { "easykol-agent": "installer/cli.mjs" },
-  "files": ["installer/*.mjs", "skills/easykol", "README.zh-CN.md"],
+  "files": ["installer/*.mjs", "skills", "README.zh-CN.md"],
   "engines": { "node": ">=20" },
   "scripts": { "test": "node --test installer/test/*.test.mjs" }
 }

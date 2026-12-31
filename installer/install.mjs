@@ -4,7 +4,16 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clients, configPlan, detect, locations, pluginState } from './clients.mjs'
 
-const source = fileURLToPath(new URL('../skills/easykol', import.meta.url))
+const primarySkill = 'easykol'
+export const companionSkills = [
+  'creator-discovery',
+  'creator-vetting',
+  'competitor-research',
+  'pricing-analysis',
+  'outreach',
+  'campaign-review',
+]
+const skillSource = name => fileURLToPath(new URL('../skills/' + name, import.meta.url))
 export const version = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
 
 async function stat(path) {
@@ -54,13 +63,13 @@ function newer(installed) {
   return false
 }
 
-async function replaceSkill(path, before, after, undo, cleanup) {
+async function replaceSkill(src, path, before, after, undo, cleanup) {
   const tmp = path + '.stage-' + randomUUID()
   const backup = path + '.backup-' + randomUUID()
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   try {
     if (after) {
-      await cp(source, tmp, { recursive: true, force: false, errorOnExist: true })
+      await cp(src, tmp, { recursive: true, force: false, errorOnExist: true })
       if (await checksum(tmp) !== after) throw new Error('Incomplete Skill copy')
     }
     const s = await stat(path)
@@ -91,36 +100,80 @@ async function plan(home, client, env, cmd, record, bundled) {
   const old = await read(config)
   const plugin = !remove && await pluginState(root, client, old)
   if (plugin) return { client, mcp: plugin, skill: plugin }
-  const mcp = configPlan(client, old, record?.mcp, remove)
+  const isNewer = Boolean(record?.version && newer(record.version))
+  const rawMcp = configPlan(client, old, record?.mcp, remove)
+  const mcp = isNewer && !remove && rawMcp.state === 'update' ? { state: 'managed' } : rawMcp
   const s = await stat(skill)
-  const shared = !s && await stat(join(home, '.agents', 'skills', 'easykol'))
+  const shared = !s && await stat(join(home, '.agents', 'skills', primarySkill))
   const shouldManage = record?.checksum && (!s || s.isDirectory())
   const digest = shouldManage && s ? await checksum(skill) : null
   let state
   if (shared || (s && (!shouldManage || digest !== record.checksum))) state = 'preserved'
   else if (remove) state = s ? 'remove' : 'absent'
-  else if (record?.version && newer(record.version)) state = 'newer'
+  else if (isNewer) state = 'newer'
   else if (!s) state = 'add'
-  else state = digest === bundled && record.version === version ? 'managed' : 'update'
-  const result = { client, mcp: mcp.state, skill: state, installedVersion: s && digest === record?.checksum ? record?.version ?? null : null }
+  else state = digest === bundled[primarySkill] && record.version === version ? 'managed' : 'update'
+
+  const companions = []
+  for (const name of companionSkills) {
+    const dir = join(dirname(skill), name)
+    const recorded = record?.companionSkills?.[name]
+    const cs = await stat(dir)
+    const cShared = !cs && await stat(join(home, '.agents', 'skills', name))
+    const cManage = Boolean(recorded) && (!cs || cs.isDirectory())
+    const cDigest = cManage && cs ? await checksum(dir) : null
+    let cState
+    if (cShared || (cs && (!cManage || cDigest !== recorded))) cState = 'preserved'
+    else if (remove) cState = cs ? 'remove' : 'absent'
+    else if (isNewer) cState = 'newer'
+    else if (!['add', 'update', 'managed'].includes(state)) cState = 'skip'
+    else if (!cs) cState = 'add'
+    else cState = cDigest === bundled[name] && record?.version === version ? 'managed' : 'update'
+    const cChange = ['add', 'update', 'remove'].includes(cState) && (cmd !== 'prepare' || Boolean(record?.checksum))
+    companions.push({ name, dir, recorded, digest: cDigest, state: cState, change: cChange })
+  }
+
+  const effectiveSkillState = !remove && state === 'managed' &&
+    companions.some(c => c.state === 'add' || c.state === 'update') ? 'update' : state
+  const result = {
+    client,
+    mcp: mcp.state,
+    skill: effectiveSkillState,
+    installedVersion: s && digest === record?.checksum ? record?.version ?? null : null,
+  }
   if (cmd === 'status') {
-    if (state === 'add') result.skill = 'missing'
+    if (result.skill === 'add') result.skill = 'missing'
     if (mcp.state === 'add') result.mcp = 'missing'
     return result
   }
-  const changeConfig = cmd !== 'prepare' && Object.hasOwn(mcp, 'next')
+  const changeConfig = Object.hasOwn(mcp, 'next') && (cmd !== 'prepare' || mcp.state === 'update')
   const changeSkill = ['update', 'remove', 'add'].includes(state) && (cmd !== 'prepare' || record?.checksum)
+  const companionChanges = companions.filter(c => c.change)
   if (cmd === 'prepare' && mcp.state === 'add') result.mcp = 'missing'
-  if (cmd === 'prepare' && state === 'add' && !record?.checksum) result.skill = 'missing'
-  if (!changeConfig && !changeSkill && !remove) return result
+  if (cmd === 'prepare' && result.skill === 'add' && !record?.checksum) result.skill = 'missing'
+  if (!changeConfig && !changeSkill && !companionChanges.length && !remove) return result
   const next = { ...record, skill, config }
   if (changeConfig) next.mcp = mcp.ownership
   if (changeSkill && !remove) {
-    next.checksum = bundled
+    next.checksum = bundled[primarySkill]
     next.version = version
   }
+  if (!remove) {
+    const nextCompanions = {}
+    for (const c of companions) {
+      if (c.change) nextCompanions[c.name] = bundled[c.name]
+      else if (c.state === 'managed' && c.recorded) nextCompanions[c.name] = c.recorded
+    }
+    if (Object.keys(nextCompanions).length) {
+      next.companionSkills = nextCompanions
+      if (!changeSkill && companionChanges.length && record?.checksum) next.version = version
+    } else delete next.companionSkills
+  }
   return { ...result, async apply(records, undo, cleanup) {
-    if (changeSkill) await replaceSkill(skill, digest, remove ? null : bundled, undo, cleanup)
+    if (changeSkill) await replaceSkill(skillSource(primarySkill), skill, digest, remove ? null : bundled[primarySkill], undo, cleanup)
+    for (const c of companionChanges) {
+      await replaceSkill(skillSource(c.name), c.dir, c.digest, remove ? null : bundled[c.name], undo, cleanup)
+    }
     if (changeConfig) {
       await atomic(config, old, mcp.next)
       undo.push(() => atomic(config, mcp.next, old))
@@ -153,7 +206,9 @@ export async function install({ home, env, command, selected, dryRun }) {
     const targets = (remove || command === 'prepare') ? managed.filter(c => !selected || selected.includes(c))
       : selected ?? (command === 'setup' ? await detect(home, env) : clients)
     if (command === 'setup' && !targets.length) throw new Error('No supported client')
-    const bundled = await checksum(source)
+    const bundled = Object.fromEntries(await Promise.all(
+      [primarySkill, ...companionSkills].map(async name => [name, await checksum(skillSource(name))]),
+    ))
     const plans = []
     for (const name of targets) {
       try { plans.push(await plan(home, name, env, command, records[name], bundled)) }

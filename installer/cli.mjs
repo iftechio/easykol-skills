@@ -34,7 +34,7 @@ try {
     }
     if (command === 'setup' || command === 'status') {
       next.push('OAuth is managed by the client. Reload your client, sign in, then run account.balance (free).')
-      if (result.targets.some(t => t.client === 'codex' && ['add','managed'].includes(t.mcp))) {
+      if (result.targets.some(t => t.client === 'codex' && ['add','update','managed'].includes(t.mcp))) {
         next.push('Codex: codex mcp login easykol')
       }
     }

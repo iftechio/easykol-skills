@@ -1,23 +1,31 @@
 # EasyKOL Hosted Remote MCP Server (OAuth 2.1)
 
+For the eight core tools, owner approval and verified pagination, use [the core workflow](core-tools.md). This page covers the full catalog and existing tasks. Never switch catalogs to bypass a limit or a hard condition.
+
+## Upgrading from 0.9.x
+
+The 0.10 plugin selects `https://app.easykol.com/mcp/core` by default (`/mcp?profile=core` remains a compatible alias). The `easykol` connection should list eight tools, including `account` and `discover_creators`. If the backend does not expose those tools, stop before spending.
+
+Keep the original endpoint for existing tasks, X/Reddit searches, competitor reports, blocklists, short links, brand monitoring, and bulk email. To use it alongside the plugin, add a separate remote HTTP connection named `easykol-classic` in the client. For clients with JSON configuration, merge this entry into the existing `mcpServers` object without overwriting other connections.
+
+```json
+{
+  "mcpServers": {
+    "easykol-classic": {
+      "type": "http",
+      "url": "https://app.easykol.com/mcp"
+    }
+  }
+}
+```
+
+Enable it only when needed. Reconnect using OAuth if asked. Check `tools/list` for `search_creators` and `get_search_task`. Resume a previous search with its original task ID. Keep existing budgets and receipts with the interface that created them. Do not repeat a paid call or send after switching connections. For a client that supports only one endpoint, select the full URL above for the duration of the legacy task and restore the core URL when finished.
+
+## Full catalog connection
+
 EasyKOL hosts a Streamable HTTP MCP Server at **`https://app.easykol.com/mcp`**
 so MCP-compatible clients (Claude, ChatGPT, Cursor, Codex, VS Code, Antigravity)
 can connect directly with zero local CLI installation.
-
-## First connection
-
-Add the HTTP URL above to Codex, Claude Code or Cursor. For WorkBuddy use
-Connectors → Custom connector → Add MCP in the app. Select OAuth and complete
-the browser prompt. In Codex run `codex mcp login easykol` for an entry named
-`easykol`. Reload the tools, then check `list_workspaces` and `get_quota`. A
-reachable discovery URL alone does not mean the client is signed in. Free
-accounts should try `social_data_limits` and `query_social_data` before any
-member-only workflows.
-
-For an installer-managed copy, run the original install command with
-`prepare --json` in place of `setup` to update only managed Skill files.
-When updated, reread SKILL.md. On failure keep the existing installation.
-Plugin and manual installations keep their original update mechanism.
 
 ## Discovery & authentication
 
@@ -74,12 +82,6 @@ Two authentication modes are supported on the same `/mcp` endpoint:
 
 - Pass `budgetId` inside billable tool arguments (or `X-EasyKOL-Budget-Id` HTTP header) after running
   `start_budget` with the user's explicit AI credit cap.
-- Send only the final approved content. Use boolean `confirmSend: true` for
-  `mail_send_single`, `confirmBulkSend: true` for `mail_send_bulk_batch`,
-  `confirmCancel: true` for `mail_cancel_plan`, `confirmClear: true` for
-  `clear_exclude_list` and `confirmDelete: true` for `mail_delete_draft`,
-  `delete_favorite_project` and `delete_short_link`. Never assume confirmation.
-- Bind a new UUID `requestId` to each approved send. Older callers omitting
-  it can receive the earlier receipt for identical content. If the result is
-  uncertain, check `mail_list_sent_records` (single) or `mail_get_batch_receipt`
-  (bulk) by requestId. Do not automatically send again or generate a new ID.
+- Every destructive or outbound write (`mail_send_single`, `mail_send_bulk_batch`,
+  `mail_cancel_plan`, `mail_delete_draft`, `delete_favorite_project`) enforces
+  explicit confirmation flags and must only run after user approval.

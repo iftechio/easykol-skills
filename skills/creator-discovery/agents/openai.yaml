@@ -1,0 +1,4 @@
+interface:
+  display_name: "Find creators"
+  short_description: "Turn a brief into a verified creator shortlist"
+  default_prompt: "Use $creator-discovery to find US YouTube coffee reviewers and keep evidence gaps visible."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research competitors"
+  short_description: "Trace competitor placements to posts and creators"
+  default_prompt: "Use $competitor-research to trace which creators demonstrated a rival product."

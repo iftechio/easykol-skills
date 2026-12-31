@@ -2,7 +2,7 @@
   "mcpServers": {
     "easykol": {
       "type": "http",
-      "url": "https://app.easykol.com/mcp"
+      "url": "https://app.easykol.com/mcp/core"
     }
   }
 }

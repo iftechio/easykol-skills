@@ -1,0 +1,4 @@
+interface:
+  display_name: "Creator outreach"
+  short_description: "Prepare creator pitches and manage follow-ups"
+  default_prompt: "Use $outreach to draft a first contact for these reviewed creators."

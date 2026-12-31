@@ -4,6 +4,25 @@ The production API host is `https://app.easykol.com`. All examples require the
 account's API key and bound email. Paths without a version prefix below use
 `/external/v1`.
 
+## Core creator workflow
+
+Clients can opt into the [eight tools](../skills/easykol/references/core-tools.md) with `/mcp/core` (the `/mcp?profile=core` query alias is also accepted). Check `tools/list` before use. Call `account` with `{"action":"describe","tool":"discover_creators","operation":"explore"}` to get the exact fields. The plugin and `creator-` CLI commands select this profile. The full MCP catalog is documented below.
+
+The HTTP paths in the following table are relative to `/external/v2/intelligent-search`. They use personal authentication and return the usual `data` envelope. Use the same JSON as the corresponding core action, excluding `action` and `budgetId`. Do not send credentials in the query string.
+
+| HTTP request | Core action | Result |
+|---|---|---|
+| `POST /explore` | `discover_creators.explore` | Free, up to eight keyword or tag directions, contact and 30-day activity counts, pairwise overlap and quotes |
+| `POST /briefs` | `account.request_budget` | Free, immutable plan, `budgetId` and owner-only `approvalUrl` |
+| `GET /briefs/{budgetId}` | `account.budget` | Approval state, reservation, spent and remaining points |
+| `POST /run` | `discover_creators.search` | One potentially paid batch. Set `X-EasyKOL-Budget-Id` and send only `queryIndex` and `searchMode` |
+| `GET /{taskId}/verified` | `discover_creators.page` | Free, optional `offset`, `limit` (1–40) and `waitMs` (0–20000) |
+| `GET /projects/{projectId}/history` | `manage_project.history` | Free, owned task history with `offset` and `limit` |
+
+Search plans freeze the text, platform, allowlisted modes, directions, structured hard filters, target, optional owned project and shared credit ceiling. An owner must sign in and approve within 15 minutes. No API key or MCP action grants approval. Paid calls require the same workspace. Use `POST /external/v1/budgets/{budgetId}/close` to close. Changing scope or increasing the ceiling needs a new approval. Other API integrations retain their existing controls.
+
+Only a completed task with saved evidence contributes verified counts. A page may include failed rows and rows with missing evidence. Read `status`, `failed` and `missing` per creator. The observed inventory and the paid delivery can differ. Business suitability, content fit and pricing require separate review.
+
 ## Hosted Remote MCP Server (OAuth 2.1)
 
 Connect Streamable HTTP MCP clients directly to `https://app.easykol.com/mcp`

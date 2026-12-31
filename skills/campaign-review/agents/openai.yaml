@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review a campaign"
+  short_description: "Reconcile spend, placements and attributed sales"
+  default_prompt: "Use $campaign-review to review this launch and recommend the next test."

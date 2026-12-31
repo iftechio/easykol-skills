@@ -111,9 +111,10 @@ export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
   })),
   workflow({
     name: 'favorites-share',
-    summary: 'Create, update or revoke a read-only favorites share',
+    summary: 'Create, update or revoke a read-only favorites share by ID or exact unique title',
     options: [
-      projectId,
+      { flags: '--project-id <id>', description: 'owned project ID' },
+      { flags: '--project-title <text>', description: 'exact unique title of an owned project, instead of ID' },
       { flags: '--scope <scope>', description: 'workspace, public, or off (required)' },
       { flags: '--expire-days <n>', description: '1–30 days (default 7)' },
     ],
@@ -124,7 +125,12 @@ export const CREATOR_WORKFLOW_COMMANDS: CommandDef[] = [
       if (expireDays !== undefined && (!Number.isInteger(expireDays) || expireDays < 1 || expireDays > 30)) {
         fail(EXIT.PARAMS, '--expire-days must be between 1 and 30')
       }
-      emit(await apiRequest({ method: 'PUT', path: `${projectPath(opts)}/share`, body: { scope, expireDays } }))
+      if ((opts.projectId === undefined) === (opts.projectTitle === undefined))
+        fail(EXIT.PARAMS, 'Use exactly one of --project-id or --project-title')
+      const projectTitle = opts.projectTitle?.trim()
+      const path = opts.projectId === undefined ? '/favorites/share' : projectPath(opts) + '/share'
+      if (projectTitle === '') fail(EXIT.PARAMS, 'Provide a non-blank project title')
+      emit(await apiRequest({ method: 'PUT', path, body: { scope, expireDays, projectTitle } }))
     },
   }),
   workflow({

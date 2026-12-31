@@ -5,7 +5,7 @@
 var import_node_util4 = require("util");
 
 // src/commands.ts
-var import_node_crypto9 = require("crypto");
+var import_node_crypto10 = require("crypto");
 
 // src/budget.ts
 var import_node_crypto2 = require("crypto");
@@ -29,7 +29,7 @@ var EXIT = {
   BUDGET: 8
 };
 var DEFAULT_API_BASE = "https://app.easykol.com";
-var CLI_VERSION = "0.9.8";
+var CLI_VERSION = "0.10.0";
 var SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
 var UPDATE_COMMAND = "npx skills update easykol -y";
 function compareSemver(a, b) {
@@ -64,6 +64,27 @@ function detectSkillUpdate(payload, headerLatest) {
     updateAvailable: true,
     updateCommand: UPDATE_COMMAND
   };
+}
+function emitQuota(raw, latest) {
+  const data = quotaWithSafeVersion(raw);
+  const update = detectSkillUpdate(data, latest);
+  if (update) {
+    emit(
+      data && typeof data === "object" ? { ...data, skillUpdate: update } : data,
+      {
+        action: {
+          hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`
+        }
+      }
+    );
+    return;
+  }
+  emit(data);
+}
+function failOutdatedSkill(data) {
+  fail(EXIT.FORBIDDEN, "This EasyKOL Skill version requires an update.", {
+    hint: "EasyKOL Skill upgrade required \u2014 ask the user to run: " + UPDATE_COMMAND
+  }, data);
 }
 var DEFAULT_SEARCH_SESSION_BUDGET = 50;
 var CONFIG_DIR = process.env.EASYKOL_CONFIG_DIR || (0, import_node_path.join)((0, import_node_os.homedir)(), ".easykol");
@@ -110,9 +131,9 @@ function writeActiveBudget(state) {
 function saveActiveBudget(state) {
   withBudgetLock(() => writeActiveBudget(state));
 }
-function clearActiveBudget(budgetId) {
+function clearActiveBudget(budgetId2) {
   withBudgetLock(() => {
-    if (budgetId && loadActiveBudget()?.budgetId !== budgetId) return;
+    if (budgetId2 && loadActiveBudget()?.budgetId !== budgetId2) return;
     (0, import_node_fs.rmSync)(ACTIVE_BUDGET_PATH, { force: true });
   });
 }
@@ -128,10 +149,10 @@ function writeLocalBalance(active) {
   writeActiveBudget(updated);
   return updated;
 }
-function topUpLocalBudget(budgetId, points) {
+function topUpLocalBudget(budgetId2, points) {
   return withBudgetLock(() => {
     const active = loadActiveBudget();
-    if (!active || active.mode !== "local" || active.budgetId !== budgetId || active.status === "CLOSED")
+    if (!active || active.mode !== "local" || active.budgetId !== budgetId2 || active.status === "CLOSED")
       fail(EXIT.BUDGET, "Local budget changed or expired. Check budget-status before continuing.");
     return writeLocalBalance({ ...active, maxPoints: roundPoints(active.maxPoints + points) });
   });
@@ -170,7 +191,7 @@ function emit(data, extra) {
   process.stdout.write(JSON.stringify(out, null, 2) + "\n");
 }
 var operationResume = new import_node_async_hooks.AsyncLocalStorage();
-function fail(code, message, action) {
+function fail(code, message, action, data) {
   const resume = operationResume.getStore();
   const out = {
     status: "error",
@@ -178,6 +199,7 @@ function fail(code, message, action) {
     ...resume && { resume }
   };
   if (action) out.action = action;
+  if (data !== void 0) out.data = data;
   process.stdout.write(JSON.stringify(out, null, 2) + "\n");
   process.exit(code);
 }
@@ -321,27 +343,27 @@ function recordLocalCost(cost, search, kind = "settlement") {
   });
 }
 function syncBudgetFromHeaders(res) {
-  const budgetId = res.headers.get("x-budget-id");
-  if (!budgetId) return;
+  const budgetId2 = res.headers.get("x-budget-id");
+  if (!budgetId2) return;
   const existing = loadActiveBudget();
-  if (!existing || existing.budgetId !== budgetId || existing.mode === "local") return;
+  if (!existing || existing.budgetId !== budgetId2 || existing.mode === "local") return;
   const statusRaw = res.headers.get("x-budget-status") || existing?.status || "ACTIVE";
   const maxPoints = Number(res.headers.get("x-budget-max-points"));
   const spentPoints = Number(res.headers.get("x-budget-spent-points"));
   const remainingPoints = Number(res.headers.get("x-budget-remaining-points"));
   if (!Number.isFinite(maxPoints) || !Number.isFinite(spentPoints) || !Number.isFinite(remainingPoints)) return;
   writeActiveBudget({
-    budgetId,
+    budgetId: budgetId2,
     mode: "server",
     status: statusRaw,
-    label: existing?.budgetId === budgetId ? existing.label : null,
+    label: existing?.budgetId === budgetId2 ? existing.label : null,
     maxPoints,
     spentPoints,
     reservedPoints: 0,
     remainingPoints,
-    createdAt: existing?.budgetId === budgetId ? existing.createdAt : void 0,
+    createdAt: existing?.budgetId === budgetId2 ? existing.createdAt : void 0,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    expiresAt: existing?.budgetId === budgetId ? existing.expiresAt : void 0
+    expiresAt: existing?.budgetId === budgetId2 ? existing.expiresAt : void 0
   });
 }
 function checkRequestBudget(opts, allowPartial = false, activeBudget = loadActiveBudget()) {
@@ -389,20 +411,24 @@ function checkRequestBudget(opts, allowPartial = false, activeBudget = loadActiv
   }
   return true;
 }
-async function apiFetch(opts) {
+function authenticatedApi(emailTrialBearer2) {
   const cfg = loadConfig();
-  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
+  if (!emailTrialBearer2 && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, "Not authenticated. Configure your API key and email first.", {
       hint: "Configure your API key and email first"
     });
   }
-  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email);
+  if (!emailTrialBearer2) validateCredentials(cfg.apiKey, cfg.email);
   const base = currentApiBase(cfg);
+  const authorization = emailTrialBearer2 ? { Authorization: `Bearer ${emailTrialBearer2}` } : { "ek-api-key": cfg.apiKey, "ek-api-email": cfg.email };
+  return { base, authorization };
+}
+async function apiFetch(opts) {
+  const { base, authorization } = authenticatedApi(opts.emailTrialBearer);
   const activeBudget = loadActiveBudget();
   checkRequestBudget(opts, false, activeBudget);
   const qs = opts.query ? "?" + Object.entries(opts.query).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&") : "";
   const url2 = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`;
-  const authorization = opts.emailTrialBearer ? { Authorization: `Bearer ${opts.emailTrialBearer}` } : { "ek-api-key": cfg.apiKey, "ek-api-email": cfg.email };
   const isServerBudget = activeBudget && activeBudget.status !== "CLOSED" && activeBudget.mode !== "local" && !activeBudget.budgetId.startsWith("local_");
   const budgetHeaders = {
     "x-easykol-client": "skill",
@@ -528,9 +554,7 @@ function failHttp(base, r) {
   }
   const lower = String(msg).toLowerCase();
   if (r.status === 426 || errCode === 1426 || errName === "VERSION_TOO_LOW") {
-    fail(EXIT.FORBIDDEN, "This EasyKOL Skill version requires an update.", {
-      hint: `EasyKOL Skill upgrade required \u2014 ask the user to run: ${UPDATE_COMMAND}`
-    });
+    failOutdatedSkill();
   }
   if (r.status === 401) fail(EXIT.UNAUTH, msg);
   if (r.status === 429) fail(EXIT.RATELIMIT, msg);
@@ -860,18 +884,18 @@ var BUDGET_COMMANDS = [
       { flags: "--budget-id <id>", description: "budget ID (defaults to active budget)" }
     ],
     run: async (opts) => {
-      const { budgetId, local } = resolveBudgetState(opts);
-      if (local || budgetId.startsWith("local_")) {
+      const { budgetId: budgetId2, local } = resolveBudgetState(opts);
+      if (local || budgetId2.startsWith("local_")) {
         if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
         emitLocalBudget(local);
         return;
       }
       const data = await apiRequest({
         method: "GET",
-        path: `/budgets/${encodeURIComponent(budgetId)}`
+        path: `/budgets/${encodeURIComponent(budgetId2)}`
       });
       if (data.status === "CLOSED") {
-        clearActiveBudget(budgetId);
+        clearActiveBudget(budgetId2);
       } else {
         saveActiveBudget({ ...data, mode: "server" });
       }
@@ -888,16 +912,16 @@ var BUDGET_COMMANDS = [
     ],
     run: async (opts) => {
       const addPoints = parsePositivePoints(opts.points, "--points");
-      const { budgetId, local } = resolveBudgetState(opts);
-      if (local || budgetId.startsWith("local_")) {
+      const { budgetId: budgetId2, local } = resolveBudgetState(opts);
+      if (local || budgetId2.startsWith("local_")) {
         if (!local) fail(EXIT.BUDGET, "Local budget not found or expired. Run `budget-start --points <N>`.");
         if (local.status === "CLOSED") fail(EXIT.BUDGET, "This budget is closed. Run `budget-start --points <N>`.");
-        emitLocalBudget(topUpLocalBudget(budgetId, addPoints));
+        emitLocalBudget(topUpLocalBudget(budgetId2, addPoints));
         return;
       }
       const data = await apiRequest({
         method: "POST",
-        path: `/budgets/${encodeURIComponent(budgetId)}/topup`,
+        path: `/budgets/${encodeURIComponent(budgetId2)}/topup`,
         body: { addPoints }
       });
       saveActiveBudget({ ...data, mode: "server" });
@@ -912,10 +936,10 @@ var BUDGET_COMMANDS = [
       { flags: "--budget-id <id>", description: "budget ID (defaults to active budget)" }
     ],
     run: async (opts) => {
-      const { budgetId, local } = resolveBudgetState(opts);
-      if (local || budgetId.startsWith("local_")) {
+      const { budgetId: budgetId2, local } = resolveBudgetState(opts);
+      if (local || budgetId2.startsWith("local_")) {
         if (!local) {
-          clearActiveBudget(budgetId);
+          clearActiveBudget(budgetId2);
           fail(EXIT.BUDGET, "Local budget not found.");
         }
         const closed = {
@@ -923,16 +947,16 @@ var BUDGET_COMMANDS = [
           status: "CLOSED",
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
-        clearActiveBudget(budgetId);
+        clearActiveBudget(budgetId2);
         emitLocalBudget(closed);
         return;
       }
       const data = await apiRequest({
         method: "POST",
-        path: `/budgets/${encodeURIComponent(budgetId)}/close`,
+        path: `/budgets/${encodeURIComponent(budgetId2)}/close`,
         body: {}
       });
-      clearActiveBudget(budgetId);
+      clearActiveBudget(budgetId2);
       emit({ ...data, mode: "server" });
     }
   }
@@ -4891,6 +4915,337 @@ var EMAIL_MAILBOX_COMMANDS = [
   })
 ];
 
+// src/creator-tools.ts
+var import_node_crypto8 = require("crypto");
+var import_node_readline = require("readline");
+var import_node_stream = require("stream");
+var tools = [
+  "account",
+  "discover_creators",
+  "get_social_data",
+  "inspect_creators",
+  "inspect_content",
+  "analyze_audience",
+  "manage_project",
+  "outreach"
+];
+var inputOptions2 = [
+  {
+    flags: "--input-json <json>",
+    description: "one JSON object, including action unless the command fixes it"
+  },
+  {
+    flags: "--input-stdin",
+    description: "read the JSON object from stdin, recommended for private briefs and messages"
+  }
+];
+var budgetOption = {
+  flags: "--budget-id <id>",
+  description: "explicit owner-reviewed creator budget ID"
+};
+var modes = ["keyword", "tag", "fast", "standard", "beta"];
+var params = (text) => fail(EXIT.PARAMS, text);
+var isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+function parseJson(raw, flag) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return params("Invalid JSON for " + flag);
+  }
+}
+async function readObject(opts) {
+  if (opts.inputJson !== void 0 === Boolean(opts.inputStdin)) {
+    return params("Provide exactly one of --input-json and --input-stdin.");
+  }
+  const data = parseJson(opts.inputStdin ? await readStdin() : opts.inputJson, "input");
+  if (!isRecord(data)) return params("Expected a JSON object.");
+  return data;
+}
+function integer(raw, flag, min, max) {
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n < min || n > max)
+    params(`Expected ${flag} from ${min} to ${max}.`);
+  return n;
+}
+function budgetId(value) {
+  if (typeof value !== "string" || !/^bgt_core_[a-f0-9]{32}$/.test(value))
+    return params(
+      "Specify a creator budget ID from creator-plan. Legacy and local budgets are not accepted."
+    );
+  return value;
+}
+function isOutdated(error) {
+  return error?.statusCode === 1426 || error?.code === 1426 || error?.error === "VERSION_TOO_LOW";
+}
+function failCreator(errors, message, fallback, data) {
+  const codes = errors.flatMap((e) => [e?.code, e?.statusCode]);
+  const has = (...values) => values.some((value) => codes.includes(value));
+  let exit = fallback;
+  if (has(3951, 3952, 3953, 3954) || errors.some((e) => typeof e?.error === "string" && e.error.startsWith("EXTERNAL_BUDGET_"))) {
+    exit = EXIT.BUDGET;
+    message = "Stop paid work and check creator-budget." + (data ? " " + message : "");
+  } else if (has(426) || errors.some(isOutdated)) failOutdatedSkill(data);
+  else if (has(401, 1401)) exit = EXIT.UNAUTH;
+  else if (has(402, 1910, 1911, 1912, 1913, 1914, 1921, 1922, 1927, 1928, 1935)) exit = EXIT.QUOTA;
+  else if (has(429, 1429)) exit = EXIT.RATELIMIT;
+  else if (has(403, 1403)) exit = EXIT.FORBIDDEN;
+  else if (has(400, 404, 422, 1400, 1404, -32601, -32602)) exit = EXIT.PARAMS;
+  else if (codes.some((n) => n != null && n >= 500 && n < 600)) exit = EXIT.NETWORK;
+  fail(exit, message, void 0, data);
+}
+async function readRpc(res, id2) {
+  const mime = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (mime !== "text/event-stream") return res.json();
+  if (!res.body) throw Error("Missing response stream");
+  const input = import_node_stream.Readable.fromWeb(res.body);
+  const lines = (0, import_node_readline.createInterface)({ input, crlfDelay: Infinity });
+  let event = "";
+  let data = [];
+  try {
+    for await (const line of lines) {
+      if (line !== "") {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        if (line === "event") event = "";
+        if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        continue;
+      }
+      const frame = !event || event === "message" ? data.join("\n") : "";
+      event = "";
+      data = [];
+      if (!frame.trim()) continue;
+      let message;
+      try {
+        message = JSON.parse(frame);
+      } catch {
+        continue;
+      }
+      if (message?.jsonrpc === "2.0" && message.id === id2 && !("method" in message)) return message;
+    }
+    throw Error("Missing response frame");
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+async function call(name, args) {
+  if (!tools.includes(name) || typeof args.action !== "string" || !args.action || args.action !== args.action.trim())
+    params("Specify a core --tool and an action. See creator-tools --help.");
+  if ("_budgetId" in args || isRecord(args.params) && ("budgetId" in args.params || "_budgetId" in args.params))
+    params("Pass one top-level budgetId.");
+  if ("budgetId" in args) budgetId(args.budgetId);
+  const batchProfiles = name === "inspect_creators" && args.action === "profiles";
+  const sending = name === "outreach" && args.action === "send";
+  if (sending && args.params?.confirmSend !== true)
+    params("Sending requires explicit user confirmation and params.confirmSend=true.");
+  const uncertain = sending ? "Delivery is uncertain. Do not retry. Inspect sent records and the thread first." : "Check the task and budget before repeating an operation. No legacy fallback.";
+  const { base, authorization } = authenticatedApi();
+  const id2 = (0, import_node_crypto8.randomUUID)();
+  let rpc;
+  let res;
+  try {
+    res = await fetch(base + "/mcp/core", {
+      method: "POST",
+      redirect: "manual",
+      // Sequential video + profile lookups can use the gateway's full read timeout.
+      signal: AbortSignal.timeout(batchProfiles ? 21e4 : 6e4),
+      headers: {
+        ...authorization,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "x-easykol-skill-version": CLI_VERSION
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: id2,
+        method: "tools/call",
+        params: { name, arguments: args }
+      })
+    });
+    rpc = res.ok ? await readRpc(res, id2) : await res.json().catch(() => null);
+  } catch {
+    fail(EXIT.NETWORK, "No valid creator tools response. " + uncertain);
+  }
+  if (res.ok && (rpc?.jsonrpc !== "2.0" || rpc.id !== id2 || "method" in rpc))
+    fail(EXIT.NETWORK, "Unexpected response. " + uncertain);
+  if (!res.ok || rpc.error) {
+    const error = rpc?.jsonrpc === "2.0" ? rpc.error : rpc;
+    if (name === "discover_creators" && args.action === "explore" && Array.isArray(args.queries) && (res.status === 404 || res.status === 405 || error?.code === -32602 && ["Unknown tool: discover_creators", "Unknown MCP profile"].includes(error.message))) {
+      return emit({
+        degraded: true,
+        platform: args.platform,
+        searchMode: args.searchMode ?? "keyword",
+        filters: args.filters ?? {},
+        directions: args.queries.map((query) => ({
+          query,
+          status: "unknown",
+          count: null
+        })),
+        hint: "Batch exploration is unavailable. Inventory and overlap are unknown. Use parse-v2 for a free preview only. Keep every hard filter. No search was started."
+      });
+    }
+    const detail = Number.isSafeInteger(error?.code) ? "Error code " + error.code : "HTTP " + res.status;
+    failCreator(
+      [error, error?.data, { statusCode: res.status }],
+      detail + ". " + uncertain,
+      EXIT.NETWORK
+    );
+  }
+  const result = rpc.result;
+  let payload = result?.structuredContent;
+  if (!payload) {
+    try {
+      payload = JSON.parse(result?.content?.[0]?.text);
+    } catch {
+      fail(EXIT.NETWORK, "Incomplete creator tools response. " + uncertain);
+    }
+  }
+  if (!isRecord(payload)) fail(EXIT.NETWORK, "Incomplete creator tools response. " + uncertain);
+  const data = Object.hasOwn(payload, "data") ? payload.data : payload;
+  if (batchProfiles && Array.isArray(data?.items)) {
+    const failures = [];
+    for (const item of data.items) {
+      if (!item.isError) continue;
+      if (isOutdated(item.result)) item.result = { statusCode: 1426, error: "VERSION_TOO_LOW" };
+      failures.push(item.result);
+    }
+    if (result.isError)
+      failCreator(failures, "Profile lookup failed. Inspect data.items.", EXIT.GENERIC, data);
+  }
+  if (result.isError) {
+    const messages = [payload.message ?? payload.error].flat().filter((v) => typeof v === "string");
+    const message = messages.join(" \xB7 ") || "Creator tool failed.";
+    failCreator([payload], sending ? message + " " + uncertain : message, EXIT.GENERIC);
+  }
+  if (name === "account" && args.action === "balance")
+    return emitQuota(data, res.headers.get("x-easykol-latest-skill-version"));
+  emit(data);
+}
+var CREATOR_TOOL_COMMANDS = [
+  {
+    name: "creator-tools",
+    summary: "Run one core action. Use account with action=capabilities or describe(tool,operation) to inspect inputs",
+    billing: "per action, paid calls require an approved budgetId",
+    options: [{ flags: "--tool <name>", description: tools.join(", ") }, ...inputOptions2],
+    run: async (opts) => call(required(opts.tool, "--tool"), await readObject(opts))
+  },
+  {
+    name: "creator-explore",
+    summary: "Compare inventory, contacts, activity, overlap, samples and quotes for up to 8 directions",
+    billing: "free",
+    options: [
+      { flags: "--platform <platform>", description: "YOUTUBE, INSTAGRAM or TIKTOK" },
+      { flags: "--queries <list>", description: "one to eight comma-separated directions" },
+      {
+        flags: "--queries-json <array>",
+        description: "alternative JSON array for terms containing commas"
+      },
+      {
+        flags: "--filters-json <object>",
+        description: "all hard filters, including required evidence"
+      },
+      { flags: "--mode <name>", description: "keyword (default) or tag" }
+    ],
+    run: async (opts) => {
+      const platform = required(opts.platform, "--platform").toUpperCase();
+      if (opts.queries === void 0 === (opts.queriesJson === void 0))
+        params("Use exactly one of --queries or --queries-json.");
+      const queries = opts.queries === void 0 ? parseJson(opts.queriesJson, "--queries-json") : opts.queries.split(",").map((q) => q.trim());
+      const filters = parseJson(opts.filtersJson ?? "{}", "--filters-json");
+      const searchMode = opts.mode ?? "keyword";
+      if (!["YOUTUBE", "INSTAGRAM", "TIKTOK"].includes(platform) || !["keyword", "tag"].includes(searchMode) || !Array.isArray(queries) || !queries.length || queries.length > 8 || !queries.every((value) => typeof value === "string" && value.trim()) || !isRecord(filters))
+        params("Check platform, mode, queries and filters. Use creator-explore --help.");
+      await call("discover_creators", { action: "explore", platform, queries, filters, searchMode });
+    }
+  },
+  {
+    name: "inspect-creators",
+    summary: "Inspect 1\u201310 profiles, labelled handles or video links and retain completed results on a budget stop",
+    billing: "profiles approval required, videos also use a separate content lookup",
+    options: [
+      budgetOption,
+      {
+        flags: "--targets <list>",
+        description: "comma-separated URLs or handles such as Instagram @bean, YouTube @roast"
+      },
+      {
+        flags: "--platform <name>",
+        description: "default for bare handles: INSTAGRAM, YOUTUBE, TIKTOK or TWITTER"
+      }
+    ],
+    run: async (opts) => {
+      const urls = required(opts.targets, "--targets").split(",").map((value) => value.trim());
+      if (urls.length > 10 || urls.some((url2) => !url2)) params("Provide 1\u201310 non-empty targets.");
+      await call("inspect_creators", {
+        action: "profiles",
+        budgetId: budgetId(opts.budgetId),
+        params: { urls, platform: opts.platform?.toUpperCase() }
+      });
+    }
+  },
+  {
+    name: "creator-plan",
+    summary: "Freeze the original brief, maxPoints, discovery constraints and/or allowed scopes for owner review",
+    billing: "free",
+    options: inputOptions2,
+    run: async (opts) => {
+      const input = await readObject(opts);
+      if ("action" in input || "budgetId" in input)
+        params("Pass a new plan without action or budgetId.");
+      await call("account", { action: "request_budget", ...input });
+    }
+  },
+  {
+    name: "creator-budget",
+    summary: "Read owner approval and remaining credits or close a creator budget",
+    billing: "free",
+    options: [budgetOption, { flags: "--close", description: "close this budget after delivery" }],
+    run: async (opts) => call("account", {
+      action: opts.close ? "close" : "budget",
+      budgetId: budgetId(opts.budgetId)
+    })
+  },
+  {
+    name: "creator-search",
+    summary: "Submit or resume one approved query and mode. Reuse the same selection after a timeout",
+    billing: "up to the approved quote",
+    options: [
+      budgetOption,
+      {
+        flags: "--query-index <index>",
+        description: "zero-based direction from the approved plan"
+      },
+      { flags: "--mode <mode>", description: modes.join(", ") }
+    ],
+    run: async (opts) => {
+      if (!modes.includes(opts.mode)) params("Pass an approved --mode.");
+      await call("discover_creators", {
+        action: "search",
+        budgetId: budgetId(opts.budgetId),
+        queryIndex: integer(opts.queryIndex, "--query-index", 0, 7),
+        searchMode: opts.mode
+      });
+    }
+  },
+  {
+    name: "creator-page",
+    summary: "Wait for and read a verified page without repeating the search",
+    billing: "free",
+    options: [
+      { flags: "--task-id <id>", description: "task from creator-search or project history" },
+      { flags: "--offset <n>", description: "nextOffset from previous page, default 0" },
+      { flags: "--limit <n>", description: "1\u201340, default 10" },
+      { flags: "--wait-ms <n>", description: "0\u201320000 server-side wait, default 15000" }
+    ],
+    run: async (opts) => call("discover_creators", {
+      action: "page",
+      taskId: required(opts.taskId, "--task-id"),
+      offset: integer(opts.offset ?? "0", "--offset", 0, Number.MAX_SAFE_INTEGER),
+      limit: integer(opts.limit ?? "10", "--limit", 1, 40),
+      waitMs: integer(opts.waitMs ?? "15000", "--wait-ms", 0, 2e4)
+    })
+  }
+];
+
 // src/creator-workflows.ts
 var projectId = { flags: "--project-id <id>", description: "EasyKOL project ID (required)" };
 var projectScope = { flags: "--scope <scope>", description: "own (default) | workspace (active team administrators, shared summaries only)" };
@@ -5005,9 +5360,10 @@ var CREATOR_WORKFLOW_COMMANDS = [
   })),
   workflow({
     name: "favorites-share",
-    summary: "Create, update or revoke a read-only favorites share",
+    summary: "Create, update or revoke a read-only favorites share by ID or exact unique title",
     options: [
-      projectId,
+      { flags: "--project-id <id>", description: "owned project ID" },
+      { flags: "--project-title <text>", description: "exact unique title of an owned project, instead of ID" },
       { flags: "--scope <scope>", description: "workspace, public, or off (required)" },
       { flags: "--expire-days <n>", description: "1\u201330 days (default 7)" }
     ],
@@ -5018,7 +5374,12 @@ var CREATOR_WORKFLOW_COMMANDS = [
       if (expireDays !== void 0 && (!Number.isInteger(expireDays) || expireDays < 1 || expireDays > 30)) {
         fail(EXIT.PARAMS, "--expire-days must be between 1 and 30");
       }
-      emit(await apiRequest({ method: "PUT", path: `${projectPath(opts)}/share`, body: { scope: scope2, expireDays } }));
+      if (opts.projectId === void 0 === (opts.projectTitle === void 0))
+        fail(EXIT.PARAMS, "Use exactly one of --project-id or --project-title");
+      const projectTitle = opts.projectTitle?.trim();
+      const path2 = opts.projectId === void 0 ? "/favorites/share" : projectPath(opts) + "/share";
+      if (projectTitle === "") fail(EXIT.PARAMS, "Provide a non-blank project title");
+      emit(await apiRequest({ method: "PUT", path: path2, body: { scope: scope2, expireDays, projectTitle } }));
     }
   }),
   workflow({
@@ -5295,7 +5656,7 @@ var SOCIAL_DATA_COMMANDS = [
 ];
 
 // src/x-search.ts
-var import_node_crypto8 = require("crypto");
+var import_node_crypto9 = require("crypto");
 var import_node_fs9 = require("fs");
 var import_node_path8 = require("path");
 function parseList(raw) {
@@ -5397,7 +5758,7 @@ var X_SEARCH_COMMANDS = [
       }
       const payload = {
         ...body2,
-        requestId: String(opts.requestId ?? body2.requestId ?? (0, import_node_crypto8.randomUUID)()),
+        requestId: String(opts.requestId ?? body2.requestId ?? (0, import_node_crypto9.randomUUID)()),
         platform,
         searchMode,
         query: query.trim()
@@ -5558,7 +5919,7 @@ var X_SEARCH_COMMANDS = [
     async run(opts) {
       const searchId = required(opts.searchId, "--search-id").trim();
       const pageNumber = parseIntOpt(required(opts.page, "--page"), "--page", 2);
-      const requestId2 = String(opts.requestId ?? (0, import_node_crypto8.randomUUID)()).trim();
+      const requestId2 = String(opts.requestId ?? (0, import_node_crypto9.randomUUID)()).trim();
       if (!requestId2) fail(EXIT.PARAMS, "--request-id cannot be empty");
       emit(
         await apiRequest({
@@ -5581,7 +5942,7 @@ var X_SEARCH_COMMANDS = [
     ],
     async run(opts) {
       const searchId = required(opts.searchId, "--search-id").trim();
-      const requestId2 = String(opts.requestId ?? (0, import_node_crypto8.randomUUID)()).trim();
+      const requestId2 = String(opts.requestId ?? (0, import_node_crypto9.randomUUID)()).trim();
       if (!requestId2) fail(EXIT.PARAMS, "--request-id cannot be empty");
       let output;
       if (opts.output !== void 0) {
@@ -5745,20 +6106,7 @@ var API_COMMANDS = [
       const r = await apiCall({ path: "/quota" });
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`);
       if (!r.ok) failHttp(base, r);
-      const data = quotaWithSafeVersion(r.json?.data ?? r.json);
-      const update = detectSkillUpdate(data, r.latestSkillVersion);
-      if (update) {
-        emit(
-          data && typeof data === "object" ? { ...data, skillUpdate: update } : data,
-          {
-            action: {
-              hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`
-            }
-          }
-        );
-        return;
-      }
-      emit(data);
+      emitQuota(r.json?.data ?? r.json, r.latestSkillVersion);
     }
   },
   {
@@ -6072,7 +6420,7 @@ var API_COMMANDS = [
       const url2 = required(opts.url, "--url").trim();
       const prompt = required(opts.prompt, "--prompt").trim();
       const language = opts.language ?? "en";
-      const taskId2 = (opts.taskId ?? (0, import_node_crypto9.randomUUID)()).toLowerCase();
+      const taskId2 = (opts.taskId ?? (0, import_node_crypto10.randomUUID)()).toLowerCase();
       const timeout = opts.timeout === void 0 ? 600 : Number(opts.timeout);
       if (!url2 || url2.length > 2048) fail(EXIT.PARAMS, "Enter one valid video URL");
       if (!prompt || [...prompt].length > 2e3) fail(EXIT.PARAMS, "The prompt must be 1\u20132000 characters");
@@ -6270,6 +6618,7 @@ var API_COMMANDS = [
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...EMAIL_MAILBOX_COMMANDS,
+  ...CREATOR_TOOL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
   ...SOCIAL_DATA_COMMANDS,
   ...X_SEARCH_COMMANDS,

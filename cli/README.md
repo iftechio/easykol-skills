@@ -11,6 +11,39 @@ EasyKOL 的独立命令行客户端。通过 Codex、Cursor 或 Claude Code 使�
 
 在本目录运行 `npm ci` 和 `npm run build`，然后使用 `node dist/index.js`。下文的 `easykol` 指本次构建的命令，也可用于已安装且支持相应命令的版本。通过 `easykol --version` 和 `easykol schema --all` 核对版本与功能。npm 版本可能滞后。
 
+## 核心达人工作流
+
+先配置下方认证，再用 `easykol schema creator-tools` 查看本地支持。`creator-tools` 可调用全部八个核心工具，也可直接使用搜索和背调快捷命令。命令使用 `/mcp/core`（兼容 `/mcp?profile=core`），不会读取或修改旧版当前预算。
+
+```sh
+easykol creator-tools --tool account --input-json '{"action":"capabilities"}'
+easykol creator-explore --platform YOUTUBE --queries 'coffee machine review,home barista' --filters-json '{"regions":["US"],"minFollowers":20000,"maxFollowers":200000,"minMedianViews":5000}'
+easykol creator-plan --input-stdin < plan.json
+easykol creator-budget --budget-id "$BUDGET_ID"
+```
+
+方向含逗号时改用 `--queries-json`。旧后端不支持批量探盘时，`degraded: true` 和 `count: null` 表示库存未知。保留全部条件，可用 `parse-v2` 免费预览。命令不会自动启动搜索。
+
+`plan.json` 结构和完整示例见[核心工具说明](../skills/easykol/references/core-tools.md)。前面这些命令不消耗积分。把计划返回的 `approvalUrl` 交给账号本人，`BUDGET_ID` 取返回的 `budgetId`。只有状态为 `ACTIVE`，并且所选方向和模式已经获批，才可继续。下面第一条命令可能扣费。
+
+```sh
+easykol creator-search --budget-id "$BUDGET_ID" --query-index 0 --mode keyword
+easykol creator-page --task-id "$TASK_ID" --limit 10 --wait-ms 15000
+```
+
+`TASK_ID` 取上一步的 `taskId`。查询进度和翻页均免费，按返回的 `nextOffset` 传 `--offset`。`deliveredCount` 是整项任务的去重合格人数，各页不用累加。任务结束后用 `creator-budget --budget-id "$BUDGET_ID" --close` 关闭预算。工具缺失、审批拒绝或额度不足时保留现有结果并停止新增支出。发信还需单独确认。
+
+## 批量背调和团队分享
+
+```sh
+easykol inspect-creators --budget-id "$BUDGET_ID" --targets 'Instagram @littlekitty,YouTube @prettychannel,https://youtu.be/abcdefghijk'
+easykol favorites-share --project-title 'Coffee' --scope workspace
+```
+
+纯账号加 `--platform INSTAGRAM` 指定平台。查主页须批准 `profiles`，从视频反查作者还须批准 `content`，视频与主页分别计费。出现 `budgetStopped` 时保留已查到的结果和 `profileUrl`，核对余额及 `skippedCount` 后再决定是否继续。
+
+按名称分享仅匹配本人项目的完整标题，重名时改用 `--project-id`。将 `shareUrl` 交给用户，团队成员登录后可阅读。对外公开需另获授权。
+
 ## 快速开始
 
 ### 1. 配置认证

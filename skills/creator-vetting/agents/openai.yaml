@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vet creators"
+  short_description: "Assess content, audience and commerce evidence"
+  default_prompt: "Use $creator-vetting to vet these profiles for a kitchen appliance launch."

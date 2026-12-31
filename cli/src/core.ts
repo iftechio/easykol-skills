@@ -21,7 +21,7 @@ export const EXIT = {
 export const DEFAULT_API_BASE = 'https://app.easykol.com'
 
 /** Keep in sync with package.json version. */
-export const CLI_VERSION = '0.9.8'
+export const CLI_VERSION = '0.10.0'
 
 const SEMVER_RE = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/
 const UPDATE_COMMAND = 'npx skills update easykol -y'
@@ -72,6 +72,29 @@ export function detectSkillUpdate(
     updateAvailable: true,
     updateCommand: UPDATE_COMMAND,
   }
+}
+
+export function emitQuota(raw: unknown, latest?: string | null) {
+  const data = quotaWithSafeVersion(raw)
+  const update = detectSkillUpdate(data, latest)
+  if (update) {
+    emit(
+      data && typeof data === 'object' ? { ...data, skillUpdate: update } : data,
+      {
+        action: {
+          hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`,
+        },
+      },
+    )
+    return
+  }
+  emit(data)
+}
+
+export function failOutdatedSkill(data?: unknown): never {
+  fail(EXIT.FORBIDDEN, 'This EasyKOL Skill version requires an update.', {
+    hint: 'EasyKOL Skill upgrade required — ask the user to run: ' + UPDATE_COMMAND,
+  }, data)
 }
 
 /** Default max search quota spendable in one rolling CLI session without --confirm-spend. */
@@ -242,7 +265,7 @@ export function emit(data: unknown, extra?: { quota?: unknown; action?: Action }
 export const operationResume = new AsyncLocalStorage<string>()
 
 /** Standard error output + exit. */
-export function fail(code: number, message: string, action?: Action): never {
+export function fail(code: number, message: string, action?: Action, data?: unknown): never {
   const resume = operationResume.getStore()
   const out: Record<string, unknown> = {
     status: 'error',
@@ -250,6 +273,7 @@ export function fail(code: number, message: string, action?: Action): never {
     ...(resume && { resume }),
   }
   if (action) out.action = action
+  if (data !== undefined) out.data = data
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
   process.exit(code)
 }
@@ -551,16 +575,25 @@ export function checkRequestBudget(opts: CallOptions, allowPartial = false, acti
   return true
 }
 
-async function apiFetch(opts: CallOptions): Promise<Response> {
+export function authenticatedApi(emailTrialBearer?: string) {
   const cfg = loadConfig()
-  if (!opts.emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
+  if (!emailTrialBearer && (!cfg.apiKey || !cfg.email)) {
     fail(EXIT.UNAUTH, 'Not authenticated. Configure your API key and email first.', {
       hint: 'Configure your API key and email first',
     })
   }
-  if (!opts.emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email)
+  if (!emailTrialBearer) validateCredentials(cfg.apiKey, cfg.email)
   const base = currentApiBase(cfg)
 
+  const authorization: Record<string, string> = emailTrialBearer
+    ? { Authorization: `Bearer ${emailTrialBearer}` }
+    : { 'ek-api-key': cfg.apiKey as string, 'ek-api-email': cfg.email as string }
+
+  return { base, authorization }
+}
+
+async function apiFetch(opts: CallOptions): Promise<Response> {
+  const { base, authorization } = authenticatedApi(opts.emailTrialBearer)
   const activeBudget = loadActiveBudget()
   checkRequestBudget(opts, false, activeBudget)
 
@@ -572,10 +605,6 @@ async function apiFetch(opts: CallOptions): Promise<Response> {
         .join('&')
     : ''
   const url = `${base}/external/v${opts.version ?? 1}${opts.path}${qs}`
-
-  const authorization: Record<string, string> = opts.emailTrialBearer
-    ? { Authorization: `Bearer ${opts.emailTrialBearer}` }
-    : { 'ek-api-key': cfg.apiKey as string, 'ek-api-email': cfg.email as string }
 
   const isServerBudget =
     activeBudget && activeBudget.status !== 'CLOSED' && activeBudget.mode !== 'local' && !activeBudget.budgetId.startsWith('local_')
@@ -730,9 +759,7 @@ export function failHttp(base: string, r: RawResult): never {
   }
   const lower = String(msg).toLowerCase()
   if (r.status === 426 || errCode === 1426 || errName === 'VERSION_TOO_LOW') {
-    fail(EXIT.FORBIDDEN, 'This EasyKOL Skill version requires an update.', {
-      hint: `EasyKOL Skill upgrade required — ask the user to run: ${UPDATE_COMMAND}`,
-    })
+    failOutdatedSkill()
   }
   if (r.status === 401) fail(EXIT.UNAUTH, msg)
   if (r.status === 429) fail(EXIT.RATELIMIT, msg)

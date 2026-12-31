@@ -33,7 +33,7 @@ try {
       process.exitCode = 1
     }
     if (command === 'setup' || command === 'status') {
-      next.push('OAuth is managed by the client. Reload your client, sign in, then run list_workspaces and get_quota (free).')
+      next.push('OAuth is managed by the client. Reload your client, sign in, then run account.balance (free).')
       if (result.targets.some(t => t.client === 'codex' && ['add','managed'].includes(t.mcp))) {
         next.push('Codex: codex mcp login easykol')
       }

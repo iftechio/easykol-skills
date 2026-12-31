@@ -1,5 +1,7 @@
 # Creator discovery and search results
 
+For the eight core tools, owner approval and verified pagination, use [the core workflow](core-tools.md). This page covers the full catalog and existing tasks. Never switch catalogs to bypass a limit or a hard condition.
+
 See [API response status codes](error-codes.md#external-api-response-status-codes) for HTTP and business outcomes.
 
 Turn a natural-language request into a shortlist of relevant creators.

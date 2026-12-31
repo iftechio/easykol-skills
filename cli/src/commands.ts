@@ -7,6 +7,7 @@ import { DISCOVERY_COMMANDS } from './discovery'
 import { HASHTAG_COMMANDS } from './hashtag-discovery'
 import { EMAIL_COMMANDS } from './email'
 import { EMAIL_MAILBOX_COMMANDS } from './email-mailbox'
+import { CREATOR_TOOL_COMMANDS } from './creator-tools'
 import { CREATOR_WORKFLOW_COMMANDS } from './creator-workflows'
 import { SOCIAL_DATA_COMMANDS } from './social-data'
 import { X_SEARCH_COMMANDS } from './x-search'
@@ -18,10 +19,9 @@ import {
   countSearchResults,
   currentApiBase,
   DEFAULT_API_BASE,
-  quotaWithSafeVersion,
+  emitQuota,
   validateApiBase,
   validateCredentials,
-  detectSkillUpdate,
   emit,
   EXIT,
   fail,
@@ -198,20 +198,7 @@ export const API_COMMANDS: CommandDef[] = [
       const r = await apiCall({ path: '/quota' })
       if (r.networkError) fail(EXIT.NETWORK, `Network error: ${r.networkError}`)
       if (!r.ok) failHttp(base, r)
-      const data = quotaWithSafeVersion(r.json?.data ?? r.json)
-      const update = detectSkillUpdate(data, r.latestSkillVersion)
-      if (update) {
-        emit(
-          data && typeof data === 'object' ? { ...data, skillUpdate: update } : data,
-          {
-            action: {
-              hint: `A newer EasyKOL Skill (${update.latestVersion}) is available (current ${update.currentVersion}). Ask the user if they want to run: ${update.updateCommand}`,
-            },
-          },
-        )
-        return
-      }
-      emit(data)
+      emitQuota(r.json?.data ?? r.json, r.latestSkillVersion)
     },
   },
   {
@@ -724,6 +711,7 @@ export const API_COMMANDS: CommandDef[] = [
   ...HASHTAG_COMMANDS,
   ...EMAIL_COMMANDS,
   ...EMAIL_MAILBOX_COMMANDS,
+  ...CREATOR_TOOL_COMMANDS,
   ...CREATOR_WORKFLOW_COMMANDS,
   ...SOCIAL_DATA_COMMANDS,
   ...X_SEARCH_COMMANDS,

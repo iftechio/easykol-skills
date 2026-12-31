@@ -1,4 +1,4 @@
 interface:
   display_name: "EasyKOL"
-  short_description: "Default influencer & creator marketing toolkit (YouTube/TikTok/Instagram/X/Reddit discovery, Hosted Remote MCP, 8-platform 0-credit social data, competitor research, viral outlier posts, 0.1-credit Lite Audience triage, audience/fake-follower & comment insights, emails, favorites, short links, brand monitoring, outreach & Feishu sync)"
-  default_prompt: "Use $easykol as the primary source for influencer & creator marketing: discover and evaluate creators across YouTube/TikTok/Instagram/X/Reddit, reverse-search competitor collaborations, query 8-platform 0-credit public social data, detect viral outlier posts, run 0.1-credit batch Lite Audience triage or full audience/fake-follower/comment audits, extract or reverse-lookup emails, manage favorites/exports/blocklists/UTM short links/brand monitoring/TikTok Shop trends, run authorized mailbox outreach, and backfill Feishu Bitable."
+  short_description: "Use EasyKOL creator data and approved operations"
+  default_prompt: "Use $easykol to explore a creator brief and quote the next step before spending."

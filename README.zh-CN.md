@@ -1,39 +1,37 @@
 # EasyKOL Skills
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
-[![Node.js](https://img.shields.io/badge/Installer_Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#平台支持矩阵)
 
 [English](README.md) | **简体中文**
 
-## 推荐安装 Skill 和 MCP
-
-在终端运行以下命令（Node.js 20+），自动识别 Codex、Claude Code 和 Cursor，安装 EasyKOL Skill 并配置远程 MCP。
-
-```sh
-npx -y easykol-agent@latest setup
-```
-
-重新加载客户端，按提示在浏览器完成 OAuth 登录，无需填写 API Key。Codex 可运行 `codex mcp login easykol`。请 AI 用 `list_workspaces` 和 `get_quota` 核对工作区及余额，再用 `query_social_data` 免费查看指定公开账号。
-
-**已接入的用户无需迁移。** 安装器保留已有同名连接和手工安装的 Skill。你可以继续使用[原来的安装方式](#快速安装)和 [API Key 脚本](#运行环境与凭据配置)。
-
-<a id="首选-oauth-直连"></a>
-
-**只连接 MCP** 时，在客户端添加远程 HTTP 地址 **`https://app.easykol.com/mcp`**，按提示登录即可，无需本地安装。WorkBuddy 用户可在「连接器 → 自定义连接器 → 添加 MCP」填写该地址。
-
 **[EasyKOL](https://app.easykol.com/settings/api-docs)** 官方 [Agent Skill](https://agentskills.io/) —— 面向海外达人营销全链路的 AI 技能包，覆盖 **YouTube、TikTok、Instagram、X (Twitter)** 达人发现、按竞品反查、账号背调、受众与假粉数据、视频指标、名单导入导出、批量建联邮件以及飞书多维表格自动回填，并内置 **8 平台 0 积分免费社媒基础数据 API**（**YouTube、TikTok、Instagram、X、Threads、Reddit、Facebook、LinkedIn**）。
 
-专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、优先通过 MCP 查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
+专为 Agent 编程与协作环境打造（支持 **Claude Code**、**OpenAI Codex**、**Cursor** 及所有兼容 Agent Skills 规范的客户端）。你只需用自然语言描述业务需求，Agent 会自动阅读 `SKILL.md`、通过内置零依赖脚本查询实时接口与报价、严格执行预算与安全护栏，把可核验的数据交给你自己的 AI 分析，或先导出再分析。
 
 [核心能力](#核心能力) · [工作原理](#工作原理) · [常用指令示例](#常用指令示例) · [快速安装](#快速安装) · [运行环境与凭据配置](#运行环境与凭据配置) · [平台支持矩阵](#平台支持矩阵) · [计费与安全护栏](#计费与安全护栏) · [技能架构](#技能架构) · [二次开发](#二次开发)
 
 ---
 
+## 从营销问题开始
+
+按需选择[达人发现](skills/creator-discovery/SKILL.md)、[筛选与背调](skills/creator-vetting/SKILL.md)、[竞品研究](skills/competitor-research/SKILL.md)、[报价分析](skills/pricing-analysis/SKILL.md)、[建联](skills/outreach/SKILL.md)或[投放复盘](skills/campaign-review/SKILL.md)。这六种方法都能直接分析你提供的需求、链接或表格。需要查数据、操作项目时，再用 [EasyKOL](skills/easykol/SKILL.md)。
+
+插件默认通过 `/mcp/core`（兼容 `/mcp?profile=core`）提供[八个核心工具](skills/easykol/references/core-tools.md)。先检查服务端是否列出 `account` 和 `discover_creators`。完整工具目录保留在 `/mcp`。CLI 和内置脚本也使用同一套核心操作。
+
+**从 0.9.x 升级**后，插件默认只加载八个工具。需要继续旧搜索、检索 X 或 Reddit、查看竞品报告、群发邮件或管理黑名单时，在客户端按[完整目录接入说明](skills/easykol/references/mcp-server.md)将 `https://app.easykol.com/mcp` 单独配置为 `easykol-classic`，按需启用。若提示登录，重新完成 OAuth 授权。确认 `tools/list` 有 `search_creators` 后按原任务 ID 继续。不可切换入口绕过已批准的预算。
+
+1. 一次免费探测最多八个关键词或标签方向，分别看确切命中、下限和未知。
+2. 把原始需求、硬条件、可选模式和总预算交由账号本人确认。直查也会创建付费任务，托管搜索按需选用。
+3. 根据任务 ID 读取核验分页，分别报告去重后的合格人数、证据不足人数及待复核的营销判断。绑定自己的项目后可以跨会话继续查看。
+
+若服务端尚未支持核心工具，暂停付费操作。核心预算只约束对应方案，旧版接口仍有独立的预算流程。
+
 ## 工作原理
 
-安装一次 Skill，即可把整套 EasyKOL 达人营销工作流接入你的 AI Agent，无需在后台反复点选或手写 API 脚本：
+新找人任务先免费比较方向，由账号本人核对条件、批准预算，再付费搜索并核验结果。扩展操作和已有任务参见[完整工具说明](skills/easykol/references/classic-workflows.md)。下图汇总了两套入口的能力。
 
 ```text
   用自然语言描述你的找人 / 背调 / 建联需求
@@ -215,15 +213,15 @@ npx -y easykol-agent@latest setup
 
 可加 `--clients codex,claude,cursor` 选择目标，或加 `--dry-run` 预览。把 `setup` 换成 `status --json` 检查本机文件和授权服务，换成 `prepare --json` 更新由安装器管理的 Skill，跳过手工修改且不降级。`uninstall` 只移除托管项，保留账号登录。
 
-如果使用 GitHub 源，也可以运行原来的安装命令。
-
-```sh
-npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
-```
-
-如果只需要 Skill，可以用 [`npx skills`](https://skills.sh/) 从 GitHub 安装。Claude Code 插件市场版本还包含 EasyKOL MCP 连接配置。
+如果只需要 Skill，也可以使用 [`npx skills`](https://skills.sh/) 或 Claude Code 插件市场直接从 GitHub 安装。
 
 ### 方式一：`npx skills` CLI
+
+下方 `--skill easykol` 只安装工具入口。六个营销 Skill 可以单独安装。以 Codex 为例，按需把 `creator-discovery` 换成 `creator-vetting`、`competitor-research`、`pricing-analysis`、`outreach` 或 `campaign-review`。插件包包含全部七个 Skill。
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill creator-discovery --agent codex
+```
 
 #### Claude Code
 
@@ -258,19 +256,17 @@ claude plugin install easykol@easykol
 
 ### 更新技能
 
-使用 npm 安装的用户请运行 `npx -y easykol-agent@latest prepare --json`。手工安装的用户从同一 GitHub 源重新执行安装命令即可同步更新 `SKILL.md`、全部参考文档和内置 `scripts/api.cjs`。
+从同一 GitHub 源重新执行安装命令即可同步更新 `SKILL.md`、全部参考文档和内置 `scripts/api.cjs`。
 
-> **内置 API 脚本**需要支持本地命令执行且安装有 Node.js 18.3+ 的 Agent 环境（如 Claude Code、Codex、Cursor 等）；无法执行 Node.js 的纯网页对话环境暂不支持 API 脚本调用。
+> **运行环境要求**：需要支持本地命令执行且安装有 Node.js 18.3+ 的 Agent 环境（如 Claude Code、Codex、Cursor 等）；无法执行 Node.js 的纯网页对话环境暂不支持 API 脚本调用。
 
 ---
 
 ## 运行环境与凭据配置
 
-以下步骤仅用于脚本调用。
-
 仅安装本 Skill 即可使用。技能内置独立脚本 [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs)，只需 **Node.js 18.3+**，无需全局安装 `easykol` CLI，无需 npm 发布或登录 npm。
 
-### 无 MCP 时配置脚本
+### 首次配置
 
 1. **获取 EasyKOL API Key**：前往 [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery) 生成个人 API Key。
 2. **安全写入凭据**：可让 Agent 读取已安装的 `SKILL.md` 协助配置，或手动通过标准输入写入（已有的 `~/.easykol/config.json` 与历史搜索日志会自动复用）：
@@ -332,6 +328,12 @@ EasyKOL Skills 直接使用你的 EasyKOL 会员额度，与网页版口径保�
 easykol-skills/
 ├── .claude-plugin/marketplace.json      # Claude Code 插件市场清单
 ├── plugins/easykol/                     # 插件封装目录（plugin.json + skill 符号链接）
+├── skills/creator-discovery/
+├── skills/creator-vetting/
+├── skills/competitor-research/
+├── skills/pricing-analysis/
+├── skills/outreach/
+├── skills/campaign-review/
 ├── skills/easykol/
 │   ├── SKILL.md                         # 核心 Agent 指令与意图路由表
 │   ├── scripts/
@@ -339,7 +341,9 @@ easykol-skills/
 │   │   ├── feishu-workflow.cjs          # 飞书多维表格自动回填配置脚本
 │   │   ├── feishu-easykol-auth.cjs      # 飞书场景专用 EasyKOL 设备授权脚本
 │   │   └── verify-post-citations.cjs    # 达人作品证据引用校验脚本
-│   └── references/                      # 25 份按需加载的领域参考文档
+│   └── references/                      # 按需加载的领域参考文档
+│       ├── core-tools.md
+│       ├── classic-workflows.md
 │       ├── search-modes.md              # V2 搜索模式、搜索轮次去重与断点恢复
 │       ├── search-filters.md            # 各平台搜索与导出筛选参数说明
 │       ├── pro-pagination.md            # 免费分页读取与串行续批规则

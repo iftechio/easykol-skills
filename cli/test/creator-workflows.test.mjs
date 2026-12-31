@@ -57,6 +57,8 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
   assert.deepEqual(status.recentSearches, [{ id: 'task-1', status: 'PROCESSING' }])
   await run('favorites-add', '--project-id', 'project-1', '--kol-ids', 'c1,c1,c2')
   await run('favorites-share', '--project-id', 'project-1', '--scope', 'workspace')
+  await run('favorites-share', '--project-title', ' Coffee ', '--scope', 'workspace')
+  await assert.rejects(run('favorites-share', '--project-id', 'p', '--project-title', 'Coffee', '--scope', 'public'), { code: 6 })
   await run('favorites-export', '--project-id', 'project-1', '--days', '7', '--lang', 'zh')
   await run('favorites-export-result', '--project-id', 'project-1', '--task-id', 'task-1')
   await run('fake-followers', '--url', url)
@@ -75,6 +77,7 @@ test('creator workflows preserve explicit mutations, free task reads and bounded
     ['GET', '/external/v1/favorites/project-1/status', null],
     ['POST', '/external/v1/favorites/project-1/creators', { action: 'add', kolIds: ['c1', 'c2'] }],
     ['PUT', '/external/v1/favorites/project-1/share', { scope: 'workspace' }],
+    ['PUT', '/external/v1/favorites/share', { scope: 'workspace', projectTitle: 'Coffee' }],
     ['POST', '/external/v1/favorites/project-1/exports', { recentDays: 7, lang: 'zh' }],
     ['GET', '/external/v1/favorites/project-1/exports/task-1', null],
     ['POST', '/external/v1/fake-followers', { url }],

@@ -1,39 +1,37 @@
 # EasyKOL Skills
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-agentskills.io-black)](https://agentskills.io/)
-[![Node.js](https://img.shields.io/badge/Installer_Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-18.3%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-YouTube_%7C_TikTok_%7C_Instagram-ff6b35)](#platform-support)
 
 **English** | [简体中文](README.zh-CN.md)
 
-## Recommended setup for Skill and MCP
-
-Run this in a terminal with Node.js 20+ to detect Codex, Claude Code and Cursor, install the EasyKOL Skill and configure Remote MCP.
-
-```sh
-npx -y easykol-agent@latest setup
-```
-
-Reload the client and follow the browser prompts to sign in with OAuth. No API key is required. In Codex, run `codex mcp login easykol`. Ask your agent to check the workspace and balance with `list_workspaces` and `get_quota`, then try a free public profile lookup with `query_social_data`.
-
-**Already connected?** No migration is needed. The installer preserves existing entries and manually installed Skills. You can keep your [original installation method](#installation) and [API key scripts](#runtime-and-credentials).
-
-<a id="start-with-remote-mcp"></a>
-
-**MCP only** — Add **`https://app.easykol.com/mcp`** as a remote HTTP server in [WorkBuddy or another MCP client](skills/easykol/references/mcp-server.md#first-connection) and sign in through your browser. This works without a local install.
-
 The official [Agent Skill](https://agentskills.io/) for **[EasyKOL](https://app.easykol.com/settings/api-docs)** — full-workflow creator & KOL intelligence for influencer discovery, competitor research, vetting, audience audits, video analytics, outreach, and Feishu Bitable automation across **YouTube, TikTok, Instagram, and X (Twitter)**, plus **0-credit public social data across 8 platforms** (**YouTube, TikTok, Instagram, X, Threads, Reddit, Facebook, LinkedIn**). Use your own AI to analyze the returned or exported data and prepare outreach copy.
 
-Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, uses available MCP tools or the bundled script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
+Designed for agentic coding environments (**Claude Code**, **OpenAI Codex**, **Cursor**, and any Agent Skills-compatible client). Describe what you need in natural language — your agent reads `SKILL.md`, inspects live schemas through the bundled zero-dependency script, enforces quotes and safety guards, and delivers evidence-backed answers in plain language.
 
 [What You Can Do](#what-you-can-do) · [How It Works](#how-it-works) · [Example Prompts](#example-prompts) · [Installation](#installation) · [Runtime and Credentials](#runtime-and-credentials) · [Platform Support](#platform-support) · [Credits and Safeguards](#credits-and-safeguards) · [Skill Architecture](#skill-architecture) · [Development](#development)
 
 ---
 
+## Start with a marketing question
+
+Choose [discovery](skills/creator-discovery/SKILL.md), [vetting](skills/creator-vetting/SKILL.md), [competitor research](skills/competitor-research/SKILL.md), [pricing](skills/pricing-analysis/SKILL.md), [outreach](skills/outreach/SKILL.md) or [campaign review](skills/campaign-review/SKILL.md). Each method works with your own brief, links or exports. Load [EasyKOL](skills/easykol/SKILL.md) for account data and execution.
+
+The plugin selects [eight core tools](skills/easykol/references/core-tools.md) at `/mcp/core` (`/mcp?profile=core` remains a compatible alias). Check for `account` and `discover_creators` on your server. The full catalog remains at `/mcp`. The CLI and bundled script use the same core actions.
+
+**Upgrading from 0.9.x** — The plugin now loads eight tools. For legacy searches, X/Reddit, competitor reports, bulk email or blocklists, [connect the full catalog](skills/easykol/references/mcp-server.md) as `easykol-classic` at `https://app.easykol.com/mcp` in your client. Keep that connection off until needed. Reconnect through OAuth if prompted and check `tools/list` for `search_creators`. Resume existing tasks by ID. Never switch profiles to exceed an approved budget.
+
+1. Compare up to eight historical keyword or tag directions in a single free `explore`. Keep unknown counts separate from confirmed zero and lower bounds.
+2. Show the original brief, filters, allowed modes and total limit to the account owner for approval. A direct search still runs a paid task. Managed search is optional.
+3. Read verified pages by task ID. Report how many distinct creators passed, how many lack evidence and which marketing questions need review. Use an owned project to revisit the work.
+
+If the server lacks this profile, stop before any paid action. Core approvals apply to the specified plan. Existing API integrations keep their own budgets.
+
 ## How It Works
 
-Instead of clicking through dashboards or wiring up raw API scripts by hand, install the skill once and work with EasyKOL directly from your AI agent:
+For new creator discovery, compare directions for free, confirm the brief and ceiling with the owner, then verify paid results. Use the [full catalog](skills/easykol/references/classic-workflows.md) for its additional operations and earlier tasks. The following overview spans both interfaces.
 
 ```text
   Describe your campaign brief in natural language
@@ -208,23 +206,23 @@ See [`skills/easykol/references/platform-support.md`](skills/easykol/references/
 
 ## Installation
 
-**Recommended for Skill and Remote MCP** (Node.js 20+)
+**Install the Skill and Remote MCP together (Node.js 20+, recommended)**
 
 ```sh
 npx -y easykol-agent@latest setup
 ```
 
-Append `--clients codex,claude,cursor` to select clients or `--dry-run` to preview. Replace `setup` with `status --json` to inspect discovery and local files, `prepare --json` to update unchanged managed Skills without downgrading, or `uninstall` to remove only managed items and stay signed in.
+Add `--clients codex,claude,cursor` to pick targets, `--dry-run` to preview, `status --json` to inspect local files and OAuth discovery, `prepare --json` to update managed bundles without downgrading or overwriting edits, or `uninstall` to remove managed entries only.
 
-If you use GitHub as your source, the original command still works.
-
-```sh
-npx -y https://codeload.github.com/iftechio/easykol-skills/tar.gz/refs/heads/main setup
-```
-
-Use [`npx skills`](https://skills.sh/) to install just the Skill from GitHub. The Claude Code marketplace plugin also includes the EasyKOL MCP server configuration.
+You can also install directly from GitHub using [`npx skills`](https://skills.sh/) or the Claude Code plugin marketplace.
 
 ### Option 1: `npx skills` CLI
+
+The `--skill easykol` commands below install the tool entry point only. Install any of the six marketing skills independently. This Codex example accepts `creator-discovery`, `creator-vetting`, `competitor-research`, `pricing-analysis`, `outreach` or `campaign-review`. The plugin bundles all seven skills.
+
+```bash
+npx skills add https://github.com/iftechio/easykol-skills --skill creator-discovery --agent codex
+```
 
 #### Claude Code
 
@@ -259,19 +257,17 @@ claude plugin install easykol@easykol
 
 ### Updating
 
-For npm-managed installs, run `npx -y easykol-agent@latest prepare --json`. For manual installs, re-run the install command from the same GitHub source to update `SKILL.md`, all `references/`, and the bundled `scripts/api.cjs` together.
+Re-run the install command from the same GitHub source to update `SKILL.md`, all `references/`, and the bundled `scripts/api.cjs` together.
 
-> The **bundled API script** runs in agentic environments with local shell and Node.js 18.3+ access (Claude Code, Codex, Cursor, etc.). Browser-only chat environments without Node.js cannot execute the bundled API script.
+> **Host Requirement:** Works in agentic environments with local shell and Node.js 18.3+ access (Claude Code, Codex, Cursor, etc.). Browser-only chat environments without Node.js cannot execute the bundled API script.
 
 ---
 
 ## Runtime and Credentials
 
-The following setup applies only to the script fallback.
-
 Install the Skill only. It ships [`skills/easykol/scripts/api.cjs`](skills/easykol/scripts/api.cjs), a self-contained, zero-dependency API transport requiring only **Node.js 18.3+**. No global `easykol` command, npm package installation, npm publication, or npm login is needed.
 
-### Script fallback without MCP
+### Setup
 
 1. **Get your EasyKOL API Key** from [app.easykol.com/settings/quotaQuery](https://app.easykol.com/settings/quotaQuery).
 2. **Ask your agent to configure credentials** (or run the bundled script yourself). Existing `~/.easykol/config.json` (or `EASYKOL_CONFIG_DIR`) credentials and saved search journals are automatically reused:
@@ -333,6 +329,12 @@ Follows the open [Agent Skills specification](https://agentskills.io/specificati
 easykol-skills/
 ├── .claude-plugin/marketplace.json      # Claude Code plugin marketplace manifest
 ├── plugins/easykol/                     # Plugin wrapper (plugin.json + skill symlink)
+├── skills/creator-discovery/
+├── skills/creator-vetting/
+├── skills/competitor-research/
+├── skills/pricing-analysis/
+├── skills/outreach/
+├── skills/campaign-review/
 ├── skills/easykol/
 │   ├── SKILL.md                         # Core agent instructions & intent routing table
 │   ├── scripts/
@@ -340,7 +342,9 @@ easykol-skills/
 │   │   ├── feishu-workflow.cjs          # Feishu Bitable backfill setup helper
 │   │   ├── feishu-easykol-auth.cjs      # Scoped EasyKOL device authorization for Feishu
 │   │   └── verify-post-citations.cjs    # Creator work-evidence citation checker
-│   └── references/                      # Progressive-disclosure domain guides (25 docs)
+│   └── references/                      # Progressive-disclosure domain guides
+│       ├── core-tools.md
+│       ├── classic-workflows.md
 │       ├── search-modes.md              # V2 search modes, search rounds & recovery
 │       ├── search-filters.md            # Platform-specific search & export flags
 │       ├── pro-pagination.md            # Stored-page reads & serial batch continuation

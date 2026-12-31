@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-export const endpoint = 'https://app.easykol.com/mcp'
+export const endpoint = 'https://app.easykol.com/mcp/core'
 const origin = new URL(endpoint).origin
 
 async function check(fetcher) {
@@ -20,7 +20,8 @@ async function check(fetcher) {
   })
   const resourceUrl = /resource_metadata="([^"]+)"/i.exec(challenge.headers.get('www-authenticate') ?? '')?.[1]
   if (challenge.status !== 401 || ![origin + '/.well-known/oauth-protected-resource',
-    origin + '/.well-known/oauth-protected-resource/mcp'].includes(resourceUrl)) return false
+    origin + '/.well-known/oauth-protected-resource/mcp',
+    origin + '/.well-known/oauth-protected-resource/mcp/core'].includes(resourceUrl)) return false
   const metadata = await request(resourceUrl)
   if (!metadata.ok) return false
   const resource = await metadata.json()

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Assess creator rates"
+  short_description: "Compare offers, expected views and rights costs"
+  default_prompt: "Use $pricing-analysis to evaluate these creator quotes for the same deliverables."
